@@ -7,7 +7,7 @@
 - Title + hero image
 - "What he does" (features)
 - Scene images
-- "Build one" - assumes Mac, assumes Xcode CLT, assumes `brew install platformio`, assumes `tools/flash.sh`, assumes macOS launchd.
+- "Build one" - assumes Mac, assumes Xcode CLT, assumes `brew install platformio`, assumes `tools/mac/flash.sh`, assumes macOS launchd.
 - "Calendar, Slack, and sound" - OS-neutral content on `~/.desk-buddy/config.json`.
 - "Lump on your Mac" - explicitly Mac-only (menu bar / notch).
 - "Make him do something new" - mostly OS-neutral.
@@ -62,13 +62,13 @@ Open PowerShell 7 (`pwsh`) and from the repo root:
 
 ```powershell
 # 1. Prereqs: Python, PlatformIO, CH343 driver
-tools\windows\Install-Prereqs.ps1
+tools\win\Install-Prereqs.ps1
 
 # 2. Flash the board (first time only)
-tools\windows\Flash.ps1
+tools\win\Flash.ps1
 
 # 3. Install the bridge (auto-starts at log-on)
-tools\windows\Install-Bridge.ps1
+tools\win\Install-Bridge.ps1
 
 # 4. Put Lump on your Wi-Fi so you can update him wirelessly
 python tools\wifi_setup.py

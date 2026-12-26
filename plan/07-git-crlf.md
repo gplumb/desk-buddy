@@ -78,12 +78,12 @@ After the renormalise commit, on this Windows checkout:
 
 ```bash
 git status      # should be clean
-file tools/flash.sh  # "ASCII text" (not "with CRLF line terminators")
+file tools/mac/flash.sh  # "ASCII text" (not "with CRLF line terminators")
 ```
 
 And on the current (pre-fix) state:
 
 ```bash
 git diff --stat HEAD   # show the spurious diff
-git diff tools/flash.sh | head -5   # look for ^M markers (CR → LF or LF → CR)
+git diff tools/mac/flash.sh | head -5   # look for ^M markers (CR → LF or LF → CR)
 ```

@@ -113,7 +113,7 @@ The ESP32's `setenv("TZ", "...", 1); tzset();` wants the POSIX TZ format (e.g. `
 2. **Use `tzdata` package + compile at runtime.** Heavier; parses tzif files in pure Python.
 3. **Ask the board to use NTP without TZ, and set UTC-only.** Simplest but loses DST - rejected because Lump's "sleep at night" feature depends on local time.
 
-Generation script (one-time, committed as `tools/windows/gen_tz_table.py`):
+Generation script (one-time, committed as `tools/win/gen_tz_table.py`):
 
 ```python
 # Reads /usr/share/zoneinfo on a mac or Linux box and emits WIN_TO_POSIX = {...}

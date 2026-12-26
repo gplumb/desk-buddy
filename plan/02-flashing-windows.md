@@ -1,6 +1,6 @@
 # 02 - Flashing the board on Windows
 
-**Goal:** replace `tools/flash.sh` for Windows users. New file: `tools/windows/Flash.ps1`. Same behavior, Windows primitives.
+**Goal:** replace `tools/mac/flash.sh` for Windows users. New file: `tools/win/Flash.ps1`. Same behavior, Windows primitives.
 
 ## What `flash.sh` does today (macOS)
 
@@ -22,7 +22,7 @@
 | `pio run` | Identical; `pio.exe` on PATH after Phase 1. |
 | `paced_esptool.py` | **Does it need pacing on Windows?** Open question. The 64-byte/1 ms workaround exists for macOS's CDC-ACM driver. On Windows the WCH driver may handle bursts fine. Plan: **ship pacing on by default** (safe), **expose `-NoPacing` switch** and document a re-test. |
 
-## Sketch: `tools/windows/Flash.ps1`
+## Sketch: `tools/win/Flash.ps1`
 
 ```powershell
 #Requires -Version 7.0
@@ -118,7 +118,7 @@ None of this requires admin. `COM*` ports are user-accessible once the driver is
 
 1. Complete Phase 1.
 2. Clone the repo on Windows (or use the existing `D:\code\github\buddy` checkout).
-3. `pwsh tools\windows\Flash.ps1`.
+3. `pwsh tools\win\Flash.ps1`.
 4. Watch for:
   - Correct port autodetected.
   - `pio run` succeeds.

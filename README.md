@@ -33,8 +33,8 @@ git clone https://github.com/csimpkins22/desk-buddy.git
 cd desk-buddy
 ```
 
-1. **Flash the display.** Plug it in and run `tools/flash.sh`. The script paces the upload because this board’s USB-serial chip can drop bytes during a standard PlatformIO upload on macOS.
-2. **Install the Mac bridge.** Run `tools/install_bridge.sh`. It installs the bridge and a helper under `~/.desk-buddy`. If you use the Claude desktop app, allow `deskbuddy-appwatch` under **System Settings → Privacy & Security → Accessibility** so it can read Chat and Cowork status.
+1. **Flash the display.** Plug it in and run `tools/mac/flash.sh`. The script paces the upload because this board’s USB-serial chip can drop bytes during a standard PlatformIO upload on macOS.
+2. **Install the Mac bridge.** Run `tools/mac/install_bridge.sh`. It installs the bridge and a helper under `~/.desk-buddy`. If you use the Claude desktop app, allow `deskbuddy-appwatch` under **System Settings → Privacy & Security → Accessibility** so it can read Chat and Cowork status.
 3. **Connect Claude Code.** Run `python3 tools/install_hooks.py`. This backs up `~/.claude/settings.json`, keeps your existing hooks, and adds the session hooks and usage status line. Start a Claude Code session and Lump should wake up.
 4. **Set up Wi-Fi if you want clips or wireless updates.** Leave the USB cable connected and run `~/.desk-buddy/venv/bin/python tools/wifi_setup.py`. Use a 2.4 GHz network. The script sends the password directly to the board over USB. Once Lump shows up as `lump.local`, you can power him from a USB charger or a monitor port and update him with `python3 tools/ota.py`.
 
@@ -88,7 +88,7 @@ To work on his core animations, start the preview and open <http://localhost:876
 python3 tools/export_frames.py 8767
 ```
 
-When you’re happy with the result, bake it with `python3 tools/export_frames.py --bake`. You’ll need Google Chrome and the Xcode command line tools. That writes `firmware/data/lump.bin`. Send it over Wi-Fi with `python3 tools/ota.py --art`, or use `tools/flash.sh` over USB.
+When you’re happy with the result, bake it with `python3 tools/export_frames.py --bake`. You’ll need Google Chrome and the Xcode command line tools. That writes `firmware/data/lump.bin`. Send it over Wi-Fi with `python3 tools/ota.py --art`, or use `tools/mac/flash.sh` over USB.
 
 ## Where things live
 

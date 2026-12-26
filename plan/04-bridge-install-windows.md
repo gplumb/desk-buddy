@@ -1,6 +1,6 @@
 # 04 - Bridge install on Windows
 
-**Goal:** replace `tools/install_bridge.sh` for Windows. New file: `tools/windows/Install-Bridge.ps1`. Same runtime behavior:
+**Goal:** replace `tools/mac/install_bridge.sh` for Windows. New file: `tools/win/Install-Bridge.ps1`. Same runtime behavior:
 
 - Create a per-user runtime dir with a venv, `bridge.py`, logs, and config.
 - Run the bridge at log-on, restart it if it crashes.
@@ -26,7 +26,7 @@
 | `make_sounds.py` + `make_gag_sounds.py` | Same, but with volume baked in (see `06-bridge-audio.md`) |
 | `swiftc appwatch/main.swift` + codesign + LaunchAgent | **Not ported.** The Claude desktop app watcher is macOS only. The bridge tolerates a missing `/app` POST and runs on Claude Code hooks alone. |
 | LaunchAgent plist + `launchctl bootstrap` | **Scheduled Task** registered via `Register-ScheduledTask`, triggered `AtLogOn`, running under the current user with `pythonw.exe` (no console window) |
-| `launchctl bootout`/`bootstrap` for pause/resume | `Stop-ScheduledTask`/`Start-ScheduledTask`, also exposed as small helper scripts `tools\windows\Pause-Bridge.ps1` / `Resume-Bridge.ps1` |
+| `launchctl bootout`/`bootstrap` for pause/resume | `Stop-ScheduledTask`/`Start-ScheduledTask`, also exposed as small helper scripts `tools\win\Pause-Bridge.ps1` / `Resume-Bridge.ps1` |
 | `--uninstall` | `Unregister-ScheduledTask` + optional `Remove-Item` of `%LOCALAPPDATA%\desk-buddy` with `-Confirm` |
 | Logs: `~/.desk-buddy/bridge.out` | `%LOCALAPPDATA%\desk-buddy\bridge.out` (same `StandardOutPath` equivalent via redirection in the task action) |
 
@@ -40,7 +40,7 @@
 | NSSM wrapper | Nice crash recovery | Extra third-party binary; admin to install. | No. |
 | Autorun registry key | Built-in | Same drawbacks as Startup folder. | No. |
 
-## Sketch: `tools/windows/Install-Bridge.ps1`
+## Sketch: `tools/win/Install-Bridge.ps1`
 
 ```powershell
 #Requires -Version 7.0
@@ -111,14 +111,14 @@ try {
 ## Pause/resume helpers (small, documented)
 
 ```powershell
-# tools/windows/Pause-Bridge.ps1
+# tools/win/Pause-Bridge.ps1
 Stop-ScheduledTask -TaskName DeskBuddyBridge -ErrorAction SilentlyContinue
 # wait for it to actually release the COM port
 Start-Sleep -Milliseconds 800
 ```
 
 ```powershell
-# tools/windows/Resume-Bridge.ps1
+# tools/win/Resume-Bridge.ps1
 Start-ScheduledTask -TaskName DeskBuddyBridge -ErrorAction SilentlyContinue
 ```
 
@@ -130,9 +130,9 @@ The bridge listens on `127.0.0.1` only, so no inbound firewall rule is needed. `
 
 ## How to test this phase
 
-1. `pwsh tools\windows\Install-Bridge.ps1`.
+1. `pwsh tools\win\Install-Bridge.ps1`.
 2. `Get-ScheduledTask DeskBuddyBridge` shows `State: Running`.
 3. `Invoke-RestMethod http://127.0.0.1:47823/status` returns JSON.
 4. Log out, log back in - bridge comes up automatically within ~5 s.
 5. Kill `pythonw.exe` from Task Manager - it restarts within a minute (Scheduled Task's `-RestartCount 999 -RestartInterval 1 min`).
-6. `pwsh tools\windows\Install-Bridge.ps1 -Uninstall` leaves runtime intact but removes the task.
+6. `pwsh tools\win\Install-Bridge.ps1 -Uninstall` leaves runtime intact but removes the task.

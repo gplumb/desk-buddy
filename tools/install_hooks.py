@@ -6,7 +6,7 @@
 
 Adds one small async hook per Claude Code event that matters to Lump. Each hook POSTs the event's
 JSON to the bridge on 127.0.0.1:47823 and never blocks or fails Claude Code. It also installs the
-status line (tools/statusline.sh, which feeds your usage limits to his colour) unless you already
+status line (tools/mac/statusline.sh, which feeds your usage limits to his colour) unless you already
 have a status line of your own. Running it again changes nothing; settings.json is backed up first.
 """
 import argparse, json, os, shutil, sys, time
@@ -64,7 +64,7 @@ def main():
             settings.pop("statusLine"); changed.append("statusLine")
     else:
         os.makedirs(RUNTIME, exist_ok=True)
-        shutil.copy2(os.path.join(ROOT, "tools", "statusline.sh"), status_cmd)
+        shutil.copy2(os.path.join(ROOT, "tools", "mac", "statusline.sh"), status_cmd)
         os.chmod(status_cmd, 0o755)
         if not line:
             settings["statusLine"] = {"type": "command", "command": status_cmd}; changed.append("statusLine")

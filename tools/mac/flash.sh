@@ -6,7 +6,7 @@
 # his drawings (firmware/data/lump.bin) into the "lump" partition; ART=0 skips them.
 # Needs: PlatformIO, and a Python venv with esptool (set VENV, default tools/.venv).
 set -euo pipefail
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 VENV="${VENV:-$ROOT/tools/.venv}"
 PORT="${PORT:-$(ls /dev/cu.usbmodem* 2>/dev/null | head -1)}"
 [ -x "$VENV/bin/python" ] || { python3 -m venv "$VENV" && "$VENV/bin/pip" -q install esptool; }

@@ -21,7 +21,7 @@ The firmware itself is portable - PlatformIO + Arduino-ESP32 build identically o
 | **Audio playback** | `subprocess.Popen(["afplay", …])` | Replace with `winsound.PlaySound`, `playsound3`, or a tiny cross-platform helper |
 | **Claude desktop app watching** | `tools/appwatch/main.swift` using macOS Accessibility API | **Out of scope.** Bridge already tolerates a missing `/app` POST; Lump runs on Claude Code hooks alone. Do not port, do not build the Swift helper, do not install its LaunchAgent-equivalent. |
 | **Menu-bar / notch companion** (`lumpbar`) | SwiftUI `.app` built with `swiftc`, run from `~/Applications` | **Out of scope.** macOS-only feature. Windows users get the physical device only. |
-| **Shell scripts** (`flash.sh`, `install_bridge.sh`, `build.sh`, `export_stl.sh`) | Bash + `launchctl` + `codesign` + `/usr/bin/jq` | Rewrite as PowerShell 7 (`.ps1`) scripts under `tools/windows/`, leaving the `.sh` originals untouched |
+| **Shell scripts** (`flash.sh`, `install_bridge.sh`, `build.sh`, `export_stl.sh`) | Bash + `launchctl` + `codesign` + `/usr/bin/jq`, previously at `tools/` | Moved to `tools/mac/` (Python stays flat under `tools/`, OS-specific shells live in `tools/mac/` or `tools/win/`). Add PowerShell 7 (`.ps1`) siblings under `tools/win/` for Windows. |
 | **Status-line helper** (`statusline.sh`) | Bash + `jq` + `curl` | `.ps1` using `ConvertFrom-Json` and `Invoke-RestMethod` |
 | **Hook installer** (`install_hooks.py`) | Hardcodes a curl command: `curl -s -m 1 -o /dev/null … \|\| true` | Detect OS: on Windows emit `curl.exe` (Win10+ ships it) with `NUL` instead of `/dev/null` and a PowerShell `; exit 0` tail |
 | **Time zone probe** (`wifi_setup.py`) | Reads `/etc/localtime` footer | Use Windows registry `HKLM\SYSTEM\CurrentControlSet\Control\TimeZoneInformation` → map to POSIX via `tzdata` / `zoneinfo` |
@@ -82,9 +82,9 @@ Rewrite `install_hooks.py` to detect the OS and emit:
 
 - From a clean Windows 11 install with only `winget`, the user can:
   1. Run one `.ps1` to install prereqs (Python, PlatformIO CLI, CH343 driver prompt).
-  2. Plug the board in, run `tools\windows\Flash.ps1`, and see Lump animate within ~2 minutes.
-  3. Run `tools\windows\Setup-WiFi.ps1`, enter SSID + password, see Lump come up at `lump.local`.
-  4. Run `tools\windows\Install-Bridge.ps1`, and the bridge auto-starts at next log-on.
+  2. Plug the board in, run `tools\win\Flash.ps1`, and see Lump animate within ~2 minutes.
+  3. Run `tools\win\Setup-WiFi.ps1`, enter SSID + password, see Lump come up at `lump.local`.
+  4. Run `tools\win\Install-Bridge.ps1`, and the bridge auto-starts at next log-on.
   5. Run `python tools\install_hooks.py`, open Claude Code, and watch Lump react to session events.
   6. Run `python tools\ota.py` to push a new art bundle wirelessly.
 - All existing macOS flows remain unchanged.

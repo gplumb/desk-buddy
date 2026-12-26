@@ -92,7 +92,7 @@ def main():
         ser.write((line + "\n").encode()); ser.flush()
         del line                                    # don't keep the password around
         if not read_lines(ser, "restarting", 5):
-            sys.exit("The board didn't confirm. Is the new firmware flashed (tools/flash.sh)?")
+            sys.exit("The board didn't confirm. Is the new firmware flashed (tools/mac/flash.sh)?")
         if forget:
             cfg.pop("lump_token", None)
         else:

@@ -5,7 +5,7 @@ of the Waveshare/SpotPear ESP32-S3-LCD-1.3 prism (33.4 W × 50.1 D × 37.2 H mm;
 Every file is watertight and lies flat on the bed.
 
 If your case measures differently, change the numbers at the top of the `.scad` and run
-`tools/export_stl.sh` to regenerate this folder.
+`tools/mac/export_stl.sh` to regenerate this folder.
 
 ## Monitor mount (`lump_monitor_mount.scad`)
 

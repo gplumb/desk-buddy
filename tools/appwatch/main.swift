@@ -24,7 +24,7 @@
 //
 // It runs as its own login item so only this small binary holds the Accessibility permission.
 // If permission is missing it exits after a while so launchd restarts it and picks up a new grant.
-// Build: tools/install_bridge.sh (signs it with a stable local certificate when there is one, so
+// Build: tools/mac/install_bridge.sh (signs it with a stable local certificate when there is one, so
 // a rebuild keeps the permission), or by hand: swiftc -O -swift-version 5 main.swift -o deskbuddy-appwatch
 
 import Cocoa

@@ -3,7 +3,7 @@
 # Run it after changing a measurement in enclosure/lump_monitor_mount.scad. Needs OpenSCAD with the Manifold
 # backend (2024 or newer; brew install openscad). Binary STL, one file per printable part.
 set -euo pipefail
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$ROOT/enclosure/print"
 mkdir -p "$OUT"
 cd "$ROOT/enclosure"

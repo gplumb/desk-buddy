@@ -42,7 +42,7 @@ Extras for debugging:  GET /status   POST /cmd  (body: a raw command such as "s 
                        ~/.desk-buddy/clips made by tools/export_frames.py --clip, sent to him over Wi-Fi)
                        GET /sound    POST /sound (body: on | off | toggle | play <moment>)
                        (play tap_<gag>_<mood> plays a gag's sound, e.g. play tap_shock_idle)
-Install as a login item with tools/install_bridge.sh.
+Install as a login item with tools/mac/install_bridge.sh.
 """
 import glob, http.server, json, logging, logging.handlers, os, random, re, subprocess, sys, threading, time, wave
 import serial
@@ -77,7 +77,7 @@ GAGS = ("shock", "moto", "wolf", "accordion", "anvil", "disco", "banana", "ballo
 ANIMATIONS = {"tap": "tap", **{g: f"tap_{g}" for g in GAGS}, "startle": "tap_startle_night", "prep": "tap_prep",
               **{e: e for e in ("fidget_toss", "fidget_twitch", "fidget_bubble", "oops", "hello")}}
 # Usage gauge: his colour warms from Tangerine to red as the busier of your 5-hour / weekly
-# Claude limits fills up (fed by the Claude Code status line, see tools/statusline.sh).
+# Claude limits fills up (fed by the Claude Code status line, see tools/mac/statusline.sh).
 USAGE_STOPS = [(0.0, "FF7A45"), (0.5, "FF7A45"), (0.8, "FF4B2B"), (0.97, "C8102E"), (1.0, "8F7C78")]
 # Meetings (read from ~/.desk-buddy/meetings.json, written by a calendar source): colour slides
 # to MEETING_COLOUR over the 10 minutes before a meeting, he plays "meeting time" when it starts,
@@ -1635,7 +1635,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._reply(204)
             try: buddy.app.snapshot(json.loads(body or b"{}"))
             except Exception as e: log.info("bad app snapshot: %s", e)
-        elif self.path == "/usage":               # from tools/statusline.sh (status line JSON)
+        elif self.path == "/usage":               # from tools/mac/statusline.sh (status line JSON)
             self._reply(204)
             try:
                 p = json.loads(body or b"{}") or {}

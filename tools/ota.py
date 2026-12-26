@@ -8,7 +8,7 @@
 It asks the board for SHA-256 hashes of what it's running (GET /info), compares them with the
 local files, and POSTs the ones that differ; the board checks each upload's hash, shows a progress
 bar, and restarts. Uses the pairing token and host from ~/.desk-buddy/config.json (written by
-tools/wifi_setup.py). A cable is only needed for a new partition layout or recovery: tools/flash.sh.
+tools/wifi_setup.py). A cable is only needed for a new partition layout or recovery: tools/mac/flash.sh.
 """
 import argparse, hashlib, json, os, socket, subprocess, sys, time, urllib.error, urllib.request
 
@@ -51,7 +51,7 @@ def wait_back(ip, token, secs=60):
             return info(ip, token, 0, 0, timeout=3)
         except (OSError, urllib.error.URLError):
             time.sleep(1.5)
-    sys.exit("He didn't come back on Wi-Fi within a minute. Check the glass; a cable flash (tools/flash.sh) can recover him.")
+    sys.exit("He didn't come back on Wi-Fi within a minute. Check the glass; a cable flash (tools/mac/flash.sh) can recover him.")
 
 
 def send(ip, token, kind, path, extra):

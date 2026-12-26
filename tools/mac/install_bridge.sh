@@ -5,9 +5,9 @@
 #                           (Chat and Cowork have no hooks). Only this helper needs Accessibility.
 # Runtime lives in ~/.desk-buddy (outside iCloud, so it's never evicted):
 #   venv/  bridge.py  bridge.log  deskbuddy-appwatch
-# Uninstall: tools/install_bridge.sh --uninstall
+# Uninstall: tools/mac/install_bridge.sh --uninstall
 set -euo pipefail
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 RT="$HOME/.desk-buddy"
 LABEL="com.deskbuddy.bridge"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"

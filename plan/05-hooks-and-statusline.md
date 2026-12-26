@@ -2,7 +2,7 @@
 
 **Goal:**
 - `tools/install_hooks.py` installs hook commands that work when Claude Code runs them on Windows.
-- `tools/statusline.sh` (bash + jq) gets a sibling `tools/windows/Statusline.ps1`.
+- `tools/mac/statusline.sh` (bash + jq) gets a sibling `tools/win/Statusline.ps1`.
 
 ## Problem 1: hook command is a bash one-liner
 
@@ -56,7 +56,7 @@ else:
 settings["statusLine"] = {"type": "command", "command": status_cmd}
 ```
 
-## `tools/windows/Statusline.ps1`
+## `tools/win/Statusline.ps1`
 
 ```powershell
 #Requires -Version 7.0

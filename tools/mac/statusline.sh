@@ -4,6 +4,7 @@
 # limits (rate_limits.five_hour / seven_day: used_percentage, resets_at). This forwards that JSON
 # to the bridge (which turns it into Lump's usage-gauge colour) and prints a short status line.
 # Installed copy: ~/.desk-buddy/statusline.sh (referenced from ~/.claude/settings.json).
+# Source lives at tools/mac/statusline.sh in the repo.
 input=$(cat)
 printf '%s' "$input" | curl -s -m 1 -o /dev/null -H 'Content-Type: application/json' \
   --data-binary @- http://127.0.0.1:47823/usage >/dev/null 2>&1 &

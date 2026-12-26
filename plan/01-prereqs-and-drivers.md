@@ -23,7 +23,7 @@
 - **An IDE** - everything runs from `pwsh` or Git Bash.
 - **Google Chrome** - Microsoft Edge is already installed on every Windows 11 box, is the same Chromium codebase, and accepts every flag `export_frames.py` passes (`--headless=new`, `--disable-gpu`, `--user-data-dir=…`, `--no-first-run`, `--no-default-browser-check`). The rendering backend (Skia) is the same, so the baker's pixel-diff tolerances (`MAX_MEAN=2.0`, `MAX_FAR=300` in `tools/export_frames.py`) absorb any sub-pixel rasterization noise. Code change required: extend the `CHROME` resolver in `tools/export_frames.py:42-43` to also look for `msedge.exe` at `%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe` (and the `%ProgramFiles%` fallback) after the existing Chrome/Chromium probes. The `CHROME` env var remains an escape hatch for users who want to force a specific binary.
 
-## The script: `tools/windows/Install-Prereqs.ps1`
+## The script: `tools/win/Install-Prereqs.ps1`
 
 Drop-in sketch (full version written in Phase 1):
 
@@ -65,13 +65,13 @@ Start-Process (Join-Path $env:TEMP 'CH343SER\SETUP.EXE') -Verb RunAs -Wait
 ```
 
 **Open questions to resolve before writing the real script:**
-- What's the canonical WCH download URL that we're willing to pin? The site's URLs are brittle. Fallback: bundle a copy under `tools/windows/vendor/` with a note about the WCH license.
+- What's the canonical WCH download URL that we're willing to pin? The site's URLs are brittle. Fallback: bundle a copy under `tools/win/vendor/` with a note about the WCH license.
 - Do we want to support PS 5.1 as a fallback (drop the `#Requires -Version 7.0`)? Current plan: no.
 
 ## How to test this phase
 
 1. Spin up (or roll back) a Windows VM with nothing installed.
-2. Run `pwsh tools\windows\Install-Prereqs.ps1`.
+2. Run `pwsh tools\win\Install-Prereqs.ps1`.
 3. Reopen the terminal. Check:
   - `python --version` → 3.12+
   - `pio --version` → PlatformIO Core 6+
