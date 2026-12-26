@@ -22,6 +22,16 @@
 | `pio run` | Identical; `pio.exe` on PATH after Phase 1. |
 | `paced_esptool.py` | **Does it need pacing on Windows?** Open question. The 64-byte/1 ms workaround exists for macOS's CDC-ACM driver. On Windows the WCH driver may handle bursts fine. Plan: **ship pacing on by default** (safe), **expose `-NoPacing` switch** and document a re-test. |
 
+## Shared firmware change: `platform` pin in `firmware/platformio.ini`
+
+Discovered during the first Windows build: `firmware/src/main.cpp` uses `esp_partition_mmap_handle_t` (added in Arduino-ESP32 3.x / ESP-IDF 5.x) AND the public `mbedtls/sha256.h` header (made private in Arduino-ESP32 3.1+ with mbedTLS 3.x). The only PlatformIO `espressif32` line that provides both is **8.0.x** (Arduino-ESP32 3.0.x on IDF 5.1), so `platformio.ini` now pins:
+
+```ini
+platform = espressif32@~8.0.0
+```
+
+This is a shared change, not Windows-specific. Previously the firmware relied on whatever `platform = espressif32` resolved to at the moment the Mac maintainer last ran `pio run`, which pulled `9.0.0` on a fresh Windows checkout and failed to compile. Pinning makes the build reproducible on both platforms. Mac users should see no behavioural difference from a clean `.pio/` rebuild beyond a one-time toolchain re-download; nothing in the firmware source needed to change.
+
 ## Sketch: `tools/win/Flash.ps1`
 
 ```powershell
@@ -102,13 +112,17 @@ Write-Host "`nFlashed. Watch the board - he should wake up in about 3 seconds."
 
 ## `paced_esptool.py` - is it portable?
 
-It is already cross-platform (pure Python, monkey-patches `serial.Serial.write`). **No change required** to make it run on Windows. Only question is whether the tuning is right. Test matrix for Phase 2:
+It is already cross-platform (pure Python, monkey-patches `serial.Serial.write`). **No change required** to make it run on Windows. Only question was whether the tuning was right. Test matrix for Phase 2 (run on this checkout, CH343 on COM3, esptool 5.7.0):
 
-- `CHUNK=64 GAP=0.001` (current default) - baseline.
-- `CHUNK=1024 GAP=0` - probably fast enough on Windows + CH343.
-- `CHUNK=4096 GAP=0` - stock esptool behaviour.
+| Run | Mode | Art throughput | Art time | Verified |
+|---|---|---|---|---|
+| A | `CHUNK=64 GAP=0.001` (paced) | 217 kbit/s | 48.7 s | 5/5 |
+| B | `CHUNK=1024 GAP=0` | 383 kbit/s | 27.6 s | 5/5 |
+| C-1 | `-NoPacing` (stock esptool) | 390 kbit/s | 27.1 s | 5/5 |
+| C-2 | `-NoPacing` | 389 kbit/s | 27.2 s | 5/5 |
+| C-3 | `-NoPacing` | 388 kbit/s | 27.3 s | 5/5 |
 
-Decision rule: if CHUNK=4096/GAP=0 completes 3 consecutive flashes with no MD5 mismatches, flip Windows default to `-NoPacing`.
+**Decision rule passed:** three consecutive stock-esptool flashes verified every region (bootloader, partitions, boot_app0, firmware, art) with zero checksum or format-invalid errors. Default flipped: `Flash.ps1` now runs stock esptool, and the Mac-style pacing workaround is opt-in via `-Pacing` (not `-NoPacing`). Full-device flash dropped from ~90 s to ~52 s.
 
 ## Permissions / UAC
 
@@ -124,4 +138,14 @@ None of this requires admin. `COM*` ports are user-accessible once the driver is
   - `pio run` succeeds.
   - esptool completes without "Checksum error" or "format of received message is invalid".
   - Board reboots and starts drawing Lump.
-5. Repeat with `-NoArt`, `-NoPacing`, and explicit `-Port COM9` to prove the flags work.
+5. Repeat with `-NoArt`, `-Pacing`, and explicit `-Port COM9` to prove the flags work.
+
+## Status: complete
+
+Phase 2 proven on Windows 11 with a WCH CH343 board on COM3:
+
+- Driver, port detection, and `Check-Device.ps1` all work (Phase 1 handoff).
+- `Flash.ps1` builds via `pio run` and writes bootloader + partitions + boot_app0 + firmware + art, all five hash-verified, in ~52 s with stock esptool.
+- Firmware boots and draws Lump's snooze loop (no bridge yet - that's Phase 3/4).
+- Parse + unit tests for `Flash.ps1` live in `tools\win\tests\Test-Flash.ps1` (6 asserts, no hardware required).
+- Shared `firmware/platformio.ini` pin to `espressif32@~8.0.0` documented above.
