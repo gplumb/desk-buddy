@@ -67,12 +67,11 @@ if (-not (Test-Path (Join-Path $venv 'Scripts\python.exe'))) {
 $py  = Join-Path $venv 'Scripts\python.exe'
 $pyw = Join-Path $venv 'Scripts\pythonw.exe'
 & $py -m pip install --upgrade --disable-pip-version-check pip
-& $py -m pip install --disable-pip-version-check pyserial icalendar recurring-ical-events tzlocal
+& $py -m pip install --disable-pip-version-check pyserial icalendar recurring-ical-events
 
 # 2. copy the bridge + helpers
 Copy-Item (Join-Path $repoRoot 'tools\buddy_bridge.py') (Join-Path $runtime 'bridge.py') -Force
 Copy-Item (Join-Path $repoRoot 'tools\platform_os.py')  (Join-Path $runtime 'platform_os.py') -Force
-Copy-Item (Join-Path $repoRoot 'tools\tz_to_posix.py')  (Join-Path $runtime 'tz_to_posix.py') -Force
 
 # 3. render sounds (volume baked in per 06-bridge-audio.md)
 & $py (Join-Path $repoRoot 'tools\make_sounds.py')
@@ -108,6 +107,10 @@ try {
 
 `buddy_bridge.py` reads `~/.desk-buddy/config.json` today. Change it (one place) to use `platform_os.runtime_dir() / 'config.json'`. Everything else - slack token, calendar URL, VIPs - stays the same.
 
+## USB port discovery
+
+`Device.usb_ports()` in `buddy_bridge.py` only searches `/dev/cu.usbmodem*`, so on Windows it would never find the board's COM port and could only use Wi-Fi. Change it to return `platform_os.list_serial_ports()` (added in phase 03), which keeps the same search on macOS. `install_bridge.sh` must then copy `platform_os.py` next to `bridge.py` as well.
+
 ## Pause/resume helpers (small, documented)
 
 ```powershell
@@ -122,7 +125,7 @@ Start-Sleep -Milliseconds 800
 Start-ScheduledTask -TaskName DeskBuddyBridge -ErrorAction SilentlyContinue
 ```
 
-`wifi_setup.py` and `Flash.ps1` both call into these (via `platform_os.pause_bridge()` / `resume_bridge()` in Python, or directly in PS).
+These are for people. `wifi_setup.py` pauses the task through `platform_os.pause_bridge()` / `resume_bridge()`, and `Flash.ps1` stops and starts it directly.
 
 ## Firewall
 

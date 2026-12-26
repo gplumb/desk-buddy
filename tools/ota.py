@@ -7,15 +7,18 @@
 
 It asks the board for SHA-256 hashes of what it's running (GET /info), compares them with the
 local files, and POSTs the ones that differ; the board checks each upload's hash, shows a progress
-bar, and restarts. Uses the pairing token and host from ~/.desk-buddy/config.json (written by
-tools/wifi_setup.py). A cable is only needed for a new partition layout or recovery: tools/mac/flash.sh.
+bar, and restarts. Uses the pairing token and host from config.json in the runtime folder (written by
+tools/wifi_setup.py): ~/.desk-buddy, or %LOCALAPPDATA%\\desk-buddy on Windows. A cable is only needed for
+a new partition layout or recovery: tools/mac/flash.sh or tools/win/Flash.ps1.
 """
 import argparse, hashlib, json, os, socket, subprocess, sys, time, urllib.error, urllib.request
+
+from platform_os import FLASH_SCRIPT, WIFI_SCRIPT, runtime_dir
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = os.path.join(ROOT, "firmware", ".pio", "build", "buddy", "firmware.bin")
 ART = os.path.join(ROOT, "firmware", "data", "lump.bin")
-CONFIG = os.path.expanduser("~/.desk-buddy/config.json")
+CONFIG = os.path.join(runtime_dir(), "config.json")
 
 
 def resolve(host):
@@ -36,7 +39,7 @@ def request(ip, token, path, data=None, headers=None, timeout=10):
 def info(ip, token, app_len, art_len, timeout=20):
     st, body = request(ip, token, f"/info?app_len={app_len}&art_len={art_len}", timeout=timeout)
     if st == 401:
-        sys.exit("Lump refused the pairing token: run tools/wifi_setup.py again.")
+        sys.exit(f"Lump refused the pairing token: run {WIFI_SCRIPT} again.")
     if st != 200:
         sys.exit(f"/info failed ({st}): {body.strip()}")
     return json.loads(body)
@@ -51,7 +54,7 @@ def wait_back(ip, token, secs=60):
             return info(ip, token, 0, 0, timeout=3)
         except (OSError, urllib.error.URLError):
             time.sleep(1.5)
-    sys.exit("He didn't come back on Wi-Fi within a minute. Check the glass; a cable flash (tools/mac/flash.sh) can recover him.")
+    sys.exit(f"He didn't come back on Wi-Fi within a minute. Check the glass; a cable flash ({FLASH_SCRIPT}) can recover him.")
 
 
 def send(ip, token, kind, path, extra):
@@ -79,7 +82,7 @@ def main():
     cfg = json.load(open(CONFIG)) if os.path.exists(CONFIG) else {}
     token = cfg.get("lump_token")
     if not token:
-        sys.exit("No pairing token in ~/.desk-buddy/config.json: run tools/wifi_setup.py first (needs the USB cable once).")
+        sys.exit(f"No pairing token in {CONFIG}: run {WIFI_SCRIPT} first (needs the USB cable once).")
     host = a.host or cfg.get("lump_host") or "lump.local"
 
     if want_app and not a.no_build:

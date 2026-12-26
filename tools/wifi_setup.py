@@ -1,43 +1,38 @@
 """Put Lump on your Wi-Fi.
 
-Run it yourself with the board plugged into the Mac by USB (data cable):
+Run it yourself with the board plugged into the computer by USB (data cable).
+On a Mac:
     ~/.desk-buddy/venv/bin/python tools/wifi_setup.py          # set up / change network
     ~/.desk-buddy/venv/bin/python tools/wifi_setup.py --forget # turn Wi-Fi off again
+On Windows, in PowerShell (it gets Python ready, then runs this script):
+    pwsh tools/win/Setup-WiFi.ps1
+    pwsh tools/win/Setup-WiFi.ps1 -Forget
+    options: --port <port> (default: the first board found)
 
-It asks for the network name and password (the password isn't shown, logged or saved on the Mac:
-it goes straight over USB into the board's own flash), makes a pairing token so only your
+It asks for the network name and password (the password isn't shown, logged or saved on the
+computer: it goes straight over USB into the board's own flash), makes a pairing token so only your
 bridge can drive him over the network, and tells him your time zone so he can keep time from
-the internet. The token goes into ~/.desk-buddy/config.json for the bridge.
+the internet. The token goes into config.json in the runtime folder (~/.desk-buddy, or
+%LOCALAPPDATA%\\desk-buddy on Windows) for the bridge.
 The ESP32 only does 2.4 GHz Wi-Fi.
 """
-import getpass, glob, json, os, re, secrets, subprocess, sys, time
+import argparse, getpass, json, os, re, secrets, socket, sys, time
 
 import serial
 
-HOME = os.path.expanduser("~/.desk-buddy")
+import platform_os
+from platform_os import FLASH_SCRIPT, current_ssid, list_serial_ports, pause_bridge, posix_tz, resume_bridge
+
+HOME = platform_os.runtime_dir()
 CONFIG = os.path.join(HOME, "config.json")
-BRIDGE = "com.deskbuddy.bridge"
-BRIDGE_PLIST = os.path.expanduser(f"~/Library/LaunchAgents/{BRIDGE}.plist")
+LUMP = "lump.local"
 
 
-def posix_tz():
-    """Your time zone as a POSIX rule (e.g. EST5EDT,M3.2.0,M11.1.0), from the footer of
-    /etc/localtime, which is what the ESP32's clock understands."""
-    try:
-        data = open("/etc/localtime", "rb").read()
-        footer = data.rstrip(b"\n").rsplit(b"\n", 1)[-1].decode()
-        return footer if re.fullmatch(r"[A-Za-z<>+\-0-9,./:]+", footer) else ""
-    except Exception:
-        return ""
-
-
-def current_ssid():
-    try:
-        out = subprocess.run(["ipconfig", "getsummary", "en0"], capture_output=True, text=True, timeout=3).stdout
-        m = re.search(r"^\s*SSID : (.+)$", out, re.M)
-        return m.group(1).strip() if m and "redacted" not in m.group(1) else ""
-    except Exception:
-        return ""
+def save_config(cfg):
+    os.makedirs(HOME, exist_ok=True)
+    with open(CONFIG + ".tmp", "w") as f:
+        json.dump(cfg, f, indent=2)
+    os.replace(CONFIG + ".tmp", CONFIG)
 
 
 def read_lines(ser, until, secs):
@@ -56,10 +51,50 @@ def read_lines(ser, until, secs):
     return None
 
 
+def resolves(host, tries=4):
+    for i in range(tries):
+        if i:
+            time.sleep(1)
+        try:
+            socket.getaddrinfo(host, 80, socket.AF_INET, socket.SOCK_STREAM)
+            return True
+        except OSError:
+            pass
+    return False
+
+
+def check_name(cfg, status):
+    """Windows can't always look up .local names: if it can't find lump.local, offer to save his
+    address instead. A host name you put in config.json yourself is left alone."""
+    host = cfg.get("lump_host") or LUMP
+    if host != LUMP and not re.fullmatch(r"[\d.]+", host):
+        return
+    print(f"Looking for {LUMP}...")
+    if resolves(LUMP):
+        if host != LUMP:                            # an address saved by an earlier run
+            cfg["lump_host"] = LUMP
+            save_config(cfg)
+        return
+    m = re.search(r"\bip=(\d+\.\d+\.\d+\.\d+)", status)
+    if not m:
+        print(f"Windows can't find {LUMP}, and he didn't give an address. Run this again in a minute.")
+        return
+    ip = m.group(1)
+    print(f"Windows can't find {LUMP} on this network, but he is at {ip}.")
+    if input(f"Use {ip} instead? [Y/n]: ").strip().lower() in ("", "y", "yes"):
+        cfg["lump_host"] = ip
+        save_config(cfg)
+        print("Saved. That address can change unless you reserve it on your router; if it does, run this again.")
+
+
 def main():
-    forget = "--forget" in sys.argv
-    ports = sorted(glob.glob("/dev/cu.usbmodem*"))
-    if not ports:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--forget", action="store_true", help="turn Wi-Fi off again")
+    ap.add_argument("--port", help="the board's serial port (default: the first one found)")
+    a = ap.parse_args()
+    forget = a.forget
+    port = a.port or next(iter(list_serial_ports()), None)
+    if not port:
         sys.exit("Lump isn't plugged in by USB (needs a data cable).")
     cfg = {}
     if os.path.exists(CONFIG):
@@ -81,33 +116,33 @@ def main():
         line = f"w {ssid}\t{password}\t{token}\t{tz}"
 
     # the bridge holds the USB port: pause it while we talk to the board
-    subprocess.run(["launchctl", "bootout", f"gui/{os.getuid()}/{BRIDGE}"], capture_output=True)
+    pause_bridge()
     time.sleep(1)
+    status = None
     try:
-        ser = serial.Serial(); ser.port, ser.baudrate, ser.timeout = ports[0], 115200, 0.3
+        ser = serial.Serial(); ser.port, ser.baudrate, ser.timeout = port, 115200, 0.3
         ser.dtr = False; ser.rts = False
-        ser.open()
+        try:
+            ser.open()
+        except serial.SerialException as e:
+            sys.exit(f"Can't open {port}: {e}\nIs another program (a serial monitor?) using it?")
         read_lines(ser, "lump ready", 4)          # opening the port may restart him: let him boot
         ser.reset_input_buffer()
         ser.write((line + "\n").encode()); ser.flush()
         del line                                    # don't keep the password around
         if not read_lines(ser, "restarting", 5):
-            sys.exit("The board didn't confirm. Is the new firmware flashed (tools/mac/flash.sh)?")
+            sys.exit(f"The board didn't confirm. Is the new firmware flashed ({FLASH_SCRIPT})?")
         if forget:
             cfg.pop("lump_token", None)
         else:
             cfg["lump_token"] = token
-            cfg.setdefault("lump_host", "lump.local")
-            os.makedirs(HOME, exist_ok=True)
-        with open(CONFIG + ".tmp", "w") as f:
-            json.dump(cfg, f, indent=2)
-        os.replace(CONFIG + ".tmp", CONFIG)
+            cfg.setdefault("lump_host", LUMP)
+        save_config(cfg)
         if forget:
             print("Wi-Fi forgotten.")
             return
         read_lines(ser, "lump ready", 8)
         print("Joining the network...")
-        status = None
         for _ in range(20):
             ser.write(b"W\n"); ser.flush()
             status = read_lines(ser, "ok wifi=", 2)
@@ -115,14 +150,16 @@ def main():
                 break
             time.sleep(1)
         ser.close()
-        if status and "wifi=connected" in status:
-            print("\nLump is on Wi-Fi. Unplug him from the Mac and power him from any USB charger:")
-            print("the bridge will find him at lump.local within a few seconds.")
-        else:
-            print("\nHe saved the details but hasn't joined yet. Check the network name and password")
-            print("(and that it's a 2.4 GHz network), then run this again.")
     finally:
-        subprocess.run(["launchctl", "bootstrap", f"gui/{os.getuid()}", BRIDGE_PLIST], capture_output=True)
+        resume_bridge()
+
+    if not (status and "wifi=connected" in status):
+        print("\nHe saved the details but hasn't joined yet. Check the network name and password")
+        sys.exit("(and that it's a 2.4 GHz network), then run this again.")
+    if platform_os.IS_WIN:
+        check_name(cfg, status)
+    print("\nLump is on Wi-Fi. You can unplug him from the computer and power him from any USB charger:")
+    print(f"the bridge will find him at {cfg['lump_host']} within a few seconds.")
 
 
 if __name__ == "__main__":

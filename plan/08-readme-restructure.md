@@ -71,7 +71,7 @@ tools\win\Flash.ps1
 tools\win\Install-Bridge.ps1
 
 # 4. Put Lump on your Wi-Fi so you can update him wirelessly
-python tools\wifi_setup.py
+tools\win\Setup-WiFi.ps1
 
 # 5. Wire Claude Code hooks in
 python tools\install_hooks.py
@@ -88,8 +88,8 @@ python tools\install_hooks.py
 ## Troubleshooting
 
 - **"No CH343 serial port found."** Install the WCH CH343SER driver (Phase 1 script does this). Check Device Manager → Ports.
-- **Flash fails mid-way with checksum errors.** Try `Flash.ps1 -NoPacing`. If that's reliable, open an issue and we'll switch the default.
-- **`lump.local` doesn't resolve.** Some networks block mDNS. Use `python tools\ota.py --host 192.168.x.y` with the IP shown by `wifi_setup.py`.
+- **Flash fails mid-way with checksum errors.** Try `Flash.ps1 -Pacing`, which sends the data in small, spaced-out chunks.
+- **`lump.local` doesn't resolve.** Some networks block mDNS. Use `python tools\ota.py --host 192.168.x.y` with the IP shown by `Setup-WiFi.ps1`, which also offers to save it.
 - **Scheduled Task doesn't start at log-on.** `Get-ScheduledTask DeskBuddyBridge | Get-ScheduledTaskInfo` - check `LastRunTime`. Logs are in `%LOCALAPPDATA%\desk-buddy\bridge.out`.
 ```
 

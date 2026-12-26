@@ -24,8 +24,8 @@ The firmware itself is portable - PlatformIO + Arduino-ESP32 build identically o
 | **Shell scripts** (`flash.sh`, `install_bridge.sh`, `build.sh`, `export_stl.sh`) | Bash + `launchctl` + `codesign` + `/usr/bin/jq`, previously at `tools/` | Moved to `tools/mac/` (Python stays flat under `tools/`, OS-specific shells live in `tools/mac/` or `tools/win/`). Add PowerShell 7 (`.ps1`) siblings under `tools/win/` for Windows. |
 | **Status-line helper** (`statusline.sh`) | Bash + `jq` + `curl` | `.ps1` using `ConvertFrom-Json` and `Invoke-RestMethod` |
 | **Hook installer** (`install_hooks.py`) | Hardcodes a curl command: `curl -s -m 1 -o /dev/null … \|\| true` | Detect OS: on Windows emit `curl.exe` (Win10+ ships it) with `NUL` instead of `/dev/null` and a PowerShell `; exit 0` tail |
-| **Time zone probe** (`wifi_setup.py`) | Reads `/etc/localtime` footer | Use Windows registry `HKLM\SYSTEM\CurrentControlSet\Control\TimeZoneInformation` → map to POSIX via `tzdata` / `zoneinfo` |
-| **SSID probe** (`wifi_setup.py`) | `ipconfig getsummary en0` (macOS-specific flag) | `netsh wlan show interfaces` parsed for `SSID` |
+| **Time zone probe** (`wifi_setup.py`) | Reads `/etc/localtime` footer | `tzlocal` for the zone name, then the last line of that zone's `tzdata` file, which is the POSIX rule |
+| **SSID probe** (`wifi_setup.py`) | `ipconfig getsummary en0` (macOS-specific flag) | `netsh wlan show interfaces` parsed for `SSID`; blank if Wi-Fi is off or location access is denied |
 | **Runtime dir** | `~/.desk-buddy/` | `%LOCALAPPDATA%\desk-buddy\` (keep `~/.desk-buddy` as fallback for WSL / Git Bash users) |
 | **`~/Library/LaunchAgents/…plist`** | Pause-the-bridge-while-flashing trick in `flash.sh` and `wifi_setup.py` | Stop/start the Scheduled Task (or the NSSM service) around the serial session |
 | **Xcode CLT dependency** (README) | Needed for Swift helpers and `codesign` | **Not required** on Windows - document that and remove it from install prerequisites |
@@ -72,7 +72,7 @@ Rewrite `install_hooks.py` to detect the OS and emit:
 
 1. **Phase 0 - branch & diagnostics** *(done: branch `Windows` exists; CRLF-diff noise documented in `07-git-crlf.md`)*.
 2. **Phase 1 - driver + first flash.** The user can plug the board in, install the CH343 driver, run a Windows flash script, and see Lump animate from the baked-in art. Covered in `01-prereqs-and-drivers.md`, `02-flashing-windows.md`.
-3. **Phase 2 - Wi-Fi provisioning.** `wifi_setup.py` runs on Windows (COM port + registry time zone + `netsh` SSID). Covered in `03-wifi-provisioning-windows.md`.
+3. **Phase 2 - Wi-Fi provisioning.** `Setup-WiFi.ps1` wraps `wifi_setup.py`, with the OS differences in a shared `platform_os.py`. Covered in `03-wifi-provisioning-windows.md`.
 4. **Phase 3 - bridge installation.** Python venv, Windows runtime dir, Scheduled Task, pause/resume around flashes. Covered in `04-bridge-install-windows.md`.
 5. **Phase 4 - Claude Code hooks.** `install_hooks.py` cross-platform rewrite. Covered in `05-hooks-and-statusline.md`.
 6. **Phase 5 - audio.** Swap `afplay` with a cross-platform shim; bake volume into WAVs for Windows. Covered in `06-bridge-audio.md`.
@@ -112,7 +112,7 @@ plan/
   high-level-plan.md              (this file)
   01-prereqs-and-drivers.md       Python, PS7, PlatformIO, CH343 driver
   02-flashing-windows.md          Flash.ps1 + paced_esptool on Windows COM ports
-  03-wifi-provisioning-windows.md netsh SSID + registry timezone + COM-port version of wifi_setup.py
+  03-wifi-provisioning-windows.md Setup-WiFi.ps1 + platform_os.py shared by wifi_setup.py and ota.py
   04-bridge-install-windows.md    %LOCALAPPDATA%, venv, Scheduled Task, pause/resume helpers
   05-hooks-and-statusline.md      install_hooks.py OS-detect; Statusline.ps1 replacement for jq
   06-bridge-audio.md              afplay replacement; winsound; volume-baking strategy
