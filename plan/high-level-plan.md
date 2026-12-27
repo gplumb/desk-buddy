@@ -77,7 +77,7 @@ Rewrite `install_hooks.py` to detect the OS and emit:
 6. **Phase 5 - audio** *(done)*. His sounds on Windows, with a volume that can change at any time. Covered in `06-bridge-audio.md`.
 7. **Phase 6 - Chat and Cowork status.** A UI Automation version of `appwatch`. Covered in `09-appwatch-windows.md`.
 8. **Phase 7 - clips and working loops** *(done)*. Making clips on Windows, and showing what Claude is doing. Covered in `10-clips-windows.md`.
-9. **Phase 8 - cleanup.** README split into `README.md` (shared) + `README-macOS.md` + `README-Windows.md`, or an OS matrix in one file. Covered in `08-readme-restructure.md`.
+9. **Phase 8 - README** *(done)*. One README for both systems, with the Windows scripts and troubleshooting in `tools/win/README.md`. Covered in `08-readme-restructure.md`.
 
 ## 6. Acceptance criteria (how we'll know v1 is done)
 
@@ -119,7 +119,7 @@ plan/
   05-hooks-and-statusline.md      install_hooks.py on Windows; usage limits through the CLI
   06-bridge-audio.md              Playing his sounds on Windows; sound settings
   07-git-crlf.md                  .gitattributes: line endings, and keeping the signed driver intact
-  08-readme-restructure.md        Splitting README; what moves where
+  08-readme-restructure.md        One README for both systems, and the Windows guide
   09-appwatch-windows.md          Chat and Cowork status through UI Automation; polling rates
   10-clips-windows.md             Making clips on Windows; clips that show what Claude is doing
 ```
