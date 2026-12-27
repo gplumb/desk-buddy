@@ -5,7 +5,7 @@ Run with the bridge's own Python (it has pyserial):
 Nothing here touches the real board, speakers or ~/.desk-buddy: the bridge is pointed at a temp
 folder and given fake device / focus / sound objects.
 """
-import importlib.util, json, os, sys, tempfile, time, unittest
+import importlib.util, json, os, struct, sys, tempfile, time, unittest
 from unittest import mock
 
 HOME = tempfile.mkdtemp(prefix="deskbuddy-test-")
@@ -623,24 +623,24 @@ class GagSoundTest(unittest.TestCase):
 
     def fire(self):
         d, fn, args = self.timers[-1]
-        with mock.patch.object(bridge.subprocess, "Popen") as popen:
+        with mock.patch.object(bridge.platform_os, "play_sound") as play:
             fn(*args)
-        return d, popen.call_args[0][0] if popen.called else None
+        return d, play.call_args[0] if play.called else None
 
     def test_plays_the_gags_sound_after_his_way_in_at_your_volume(self):
         self.assertTrue(self.s.play_gag("tap_shock_idle"))
-        d, cmd = self.fire()
-        self.assertAlmostEqual(d, bridge.GAG_LEAD - bridge.AFPLAY_LAG)
-        self.assertEqual(cmd, ["afplay", "-v", "0.4", os.path.join(self.dir, "tap_shock.wav")])
+        d, played = self.fire()
+        self.assertAlmostEqual(d, bridge.GAG_LEAD - bridge.SOUND_LAG)
+        self.assertEqual(played, (os.path.join(self.dir, "tap_shock.wav"), 0.4))
 
     def test_volume_is_read_when_the_sound_starts(self):
         self.s.play_gag("tap_shock_working")
         self.write({"enabled": True, "volume": 1.7})
-        self.assertEqual(self.fire()[1][2], "1.7")
+        self.assertEqual(self.fire()[1][1], 1.7)
 
     def test_meeting_alarm_prep_has_its_own_sound_and_startle_has_no_lead(self):
-        self.s.play_gag("tap_prep_meeting"); self.assertTrue(self.fire()[1][3].endswith("tap_prep_alarm.wav"))
-        self.s.play_gag("tap_prep_idle"); self.assertTrue(self.fire()[1][3].endswith("tap_prep.wav"))
+        self.s.play_gag("tap_prep_meeting"); self.assertTrue(self.fire()[1][0].endswith("tap_prep_alarm.wav"))
+        self.s.play_gag("tap_prep_idle"); self.assertTrue(self.fire()[1][0].endswith("tap_prep.wav"))
         self.s.play_gag("tap_startle_night"); self.assertEqual(self.fire()[0], 0)
 
     def test_switched_off_means_silent(self):
@@ -650,13 +650,19 @@ class GagSoundTest(unittest.TestCase):
         self.assertFalse(self.s.play_gag("tap_shock_idle"))
         self.assertEqual(self.timers, [])
 
+    def test_two_quick_switches_both_count(self):
+        with mock.patch.object(bridge.os.path, "getmtime", return_value=1.0):      # as if saved in the same clock tick
+            self.assertTrue(self.s.settings()["enabled"])
+            self.assertFalse(self.s.set_enabled("toggle")); self.assertFalse(self.s.settings()["enabled"])
+            self.assertTrue(self.s.set_enabled("toggle")); self.assertTrue(self.s.settings()["enabled"])
+
     def test_other_moments_dont_talk_over_a_gag(self):
         self.write({"enabled": True, "moments": {"thanks": {"on": True, "pick": ["a"]}, "needs_you": {"on": True, "pick": ["a"]}}})
         for m in ("thanks", "needs_you"):
             open(os.path.join(self.dir, f"{m}_a.wav"), "wb").close()
         self.s.play_gag("tap_shock_idle")
         self.s.last_any = 0
-        with mock.patch.object(bridge.subprocess, "Popen"):
+        with mock.patch.object(bridge.platform_os, "play_sound"):
             self.assertFalse(self.s.play("thanks"))
             self.assertTrue(self.s.play("needs_you"))          # needing you still gets through
 
@@ -665,6 +671,51 @@ class GagSoundTest(unittest.TestCase):
         with mock.patch.object(bridge.time, "time", return_value=NOON):
             b.board_line("gag tap_moon_idle")
         self.assertEqual(b.sounds.played, ["tap_moon_idle"])
+
+
+class PlaySound(unittest.TestCase):
+    """platform_os.play_sound: afplay on a Mac, Windows' own player on Windows. Nothing here makes a noise."""
+    def setUp(self):
+        import wave
+        self.os = bridge.platform_os
+        self.path = os.path.join(tempfile.mkdtemp(prefix="deskbuddy-play-"), "a.wav")
+        with wave.open(self.path, "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(1000)
+            w.writeframes(struct.pack("<4h", 100, -100, 30000, -30000) * 250)              # 1 s
+
+    def samples(self, data):
+        import io, wave
+        with wave.open(io.BytesIO(data)) as w:
+            return struct.unpack("<4h", w.readframes(4))
+
+    def test_mac_uses_afplay(self):
+        with mock.patch.object(self.os, "IS_WIN", False), mock.patch.object(self.os.subprocess, "Popen") as popen:
+            self.assertIs(self.os.play_sound(self.path, 0.4), popen.return_value)
+        self.assertEqual(popen.call_args[0][0], ["afplay", "-v", "0.4", self.path])
+
+    def test_volume_changes_the_samples_without_wrapping_round(self):
+        self.assertEqual(self.samples(self.os.louder(self.path, 1)), (100, -100, 30000, -30000))
+        self.assertEqual(self.samples(self.os.louder(self.path, 0.5)), (50, -50, 15000, -15000))
+        self.assertEqual(self.samples(self.os.louder(self.path, 2)), (200, -200, 32767, -32768))
+
+    @unittest.skipUnless(sys.platform.startswith("win"), "Windows only")
+    def test_windows_plays_one_at_a_time_and_can_be_stopped(self):
+        import ctypes
+        with mock.patch.object(ctypes, "WinDLL") as dll, mock.patch.object(self.os.time, "monotonic", return_value=5.0) as clock:
+            call = dll.return_value.PlaySoundW
+            first = self.os.play_sound(self.path, 1)
+            self.assertIsNone(first.poll())
+            second = self.os.play_sound(self.path, 1)
+            self.assertEqual((first.poll(), second.poll()), (0, None))                 # Windows stopped the first
+            calls = call.call_count
+            first.terminate()
+            self.assertEqual((call.call_count, second.poll()), (calls, None))          # too late to stop it, and the second plays on
+            clock.return_value = 6.1
+            self.assertEqual(second.poll(), 0)
+            third = self.os.play_sound(self.path, 1); third.terminate()
+            self.assertEqual((call.call_args[0], third.poll()), ((None, None, 0), 0))
+            call.return_value = 0
+            self.assertRaises(OSError, self.os.play_sound, self.path, 1)
 
 
 class FakeSlack:

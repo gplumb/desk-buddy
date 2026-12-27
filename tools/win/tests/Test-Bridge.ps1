@@ -5,7 +5,8 @@ crashes and restarts the bridge, which is running again at the end. Takes about
 20 seconds.
 
 Covers:
-  1. The bridge scripts parse, and the installed files match the checkout.
+  1. The bridge scripts parse, the installed files match the checkout, and his
+     sounds are there.
   2. If the bridge dies, it's started again.
   3. Pausing ends every process, however it's done (Pause-Bridge.ps1, or
      schtasks as wifi_setup.py does), so the USB port is free.
@@ -66,6 +67,15 @@ Test 'Scripts parse, and the installed copies are up to date' {
   foreach ($k in $pairs.Keys) {
     Assert-True ((Get-FileHash (Join-Path $runtime $k)).Hash -eq (Get-FileHash (Join-Path $win $pairs[$k])).Hash) "$k is out of date: run Install-Bridge.ps1"
   }
+}
+
+
+Test 'His sounds and their settings are there' {
+  $moments = (Get-Content (Join-Path $runtime 'sounds.json') -Raw | ConvertFrom-Json -AsHashtable).moments
+  foreach ($m in $moments.Keys) {
+    foreach ($pick in $moments[$m].pick) { Assert-True (Test-Path (Join-Path $runtime "sounds\${m}_$pick.wav")) "${m}_$pick.wav is missing" }
+  }
+  Assert-True (Test-Path (Join-Path $runtime 'sounds\tap_shock.wav')) 'the tap gag sounds are missing'
 }
 
 

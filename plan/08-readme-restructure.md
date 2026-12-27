@@ -59,6 +59,7 @@ What exists in `tools\win` today. Check this list against the folder before writ
 | `Install-Bridge.ps1` | Install the bridge, or update it after pulling changes. Safe to run again, and doesn't need an administrator PowerShell. | `-Uninstall` |
 | `Pause-Bridge.ps1` | Stop the bridge until you resume it or next log on, for example to use the USB port yourself. | none |
 | `Resume-Bridge.ps1` | Start it again. | none |
+| `Test-Sounds.ps1` | A menu of every animation that has a sound: pick one to see it on Lump and hear it on the PC. `-Play shock` plays just one. | none |
 | `Open-Settings.ps1` | Open `config.json` (calendar, Slack and so on) in Notepad, creating it if needed. The bridge picks up changes without a restart. | none |
 
 `Flash.ps1` and `Setup-WiFi.ps1` pause the bridge themselves, so people don't need to do it first. With two boards plugged in, both stop and ask for `-Port`.
@@ -72,7 +73,7 @@ What exists in `tools\win` today. Check this list against the folder before writ
 | `tools/platform_os.py` | The macOS and Windows differences, shared by the bridge, `wifi_setup.py` and `ota.py`. |
 | `tools/win/tests/` | `Test-Flash.ps1`, `Test-SetupWiFi.ps1` and `Test-ForceUpdate.ps1` don't touch Lump. `Test-Bridge.ps1` stops and restarts the installed bridge. |
 
-**Still to come, so don't document as working yet:** `Install-Prereqs.ps1` (01), sounds (06), `appwatch.py` (09).
+**Still to come, so don't document as working yet:** `Install-Prereqs.ps1` (01), `appwatch.py` (09).
 
 ## `docs/install-windows.md` outline
 
@@ -120,7 +121,7 @@ To update the bridge after pulling changes: `tools\win\Install-Bridge.ps1`.
 - **Chat and Cowork status** comes from a small helper that reads the Claude desktop app's labels (09). It needs no permission prompt, but it can't see the app when its window is closed to the tray.
 - The **menu-bar / notch companion** (`Lump.app`) is macOS only.
 - Sounds play on the PC, because Lump has no speaker. `"enabled": false` in `sounds.json` mutes him.
-- Sounds: per-sound volume is baked into the WAVs at render time. To change it, edit `%LOCALAPPDATA%\desk-buddy\sounds.json` and re-run `python tools\make_sounds.py`.
+- `"volume"` in the same file changes how loud he is, straight away. After changing `"voice"`, run `Install-Bridge.ps1` again to remake his sounds.
 - The bridge runs as a Scheduled Task named `DeskBuddyBridge`. `Pause-Bridge.ps1` and `Resume-Bridge.ps1` stop and start it.
 - The runtime dir is `%LOCALAPPDATA%\desk-buddy\` (not `~/.desk-buddy`).
 

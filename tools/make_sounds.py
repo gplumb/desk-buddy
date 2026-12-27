@@ -1,6 +1,7 @@
 """Render Lump's ocarina voice to WAV files for the bridge to play.
 
   python3 tools/make_sounds.py            # writes ~/.desk-buddy/sounds/<moment>_<version>.wav
+                                          # (on Windows, %LOCALAPPDATA%\\desk-buddy\\sounds)
 
 Every version of every moment is rendered (not just the ticked ones), so changing your picks
 in ~/.desk-buddy/sounds.json never needs a re-render. The voice sliders (pitch, speed,
@@ -13,12 +14,14 @@ Pure standard library, no numpy.
 """
 import json, math, os, random, shutil, struct, sys, wave
 
+from platform_os import runtime_dir
+
 SR = 44100
-HOME = os.path.expanduser("~/.desk-buddy")
+HOME = runtime_dir()
 OUT = os.path.join(HOME, "sounds")
 SETTINGS = os.path.join(HOME, "sounds.json")
 DEFAULTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lump_sounds.json")
-MASTER = 0.45            # peak level; afplay's volume (sounds.json "volume") scales on top
+MASTER = 0.45            # peak level; the bridge applies sounds.json's "volume" on top as it plays
 
 # Pitch is a ratio of the base note (1.26 = major third, 1.5 = fifth, 2 = octave); d is seconds
 # before the speed stretch; gap is silence before the syllable; vol and atk are optional.
@@ -134,7 +137,8 @@ def main():
         os.makedirs(HOME, exist_ok=True)
         shutil.copy(DEFAULTS, SETTINGS)
         print("installed default settings:", SETTINGS)
-    voice = json.load(open(SETTINGS)).get("voice", {})
+    with open(SETTINGS, encoding="utf-8-sig") as f:            # -sig: some Windows editors add a byte order mark
+        voice = json.load(f).get("voice", {})
     base, tempo, breath = voice.get("pitch", 530), voice.get("speed", .95), voice.get("breath", .06)
     os.makedirs(OUT, exist_ok=True)
     rng = random.Random(7)                                    # same breath noise every render

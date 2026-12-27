@@ -6,7 +6,9 @@ The bridge takes Claude Code's events and tells Lump what to do, over USB or
 Wi-Fi. This sets it up in %LOCALAPPDATA%\desk-buddy and registers a scheduled
 task, DeskBuddyBridge, that runs it hidden whenever you log on. Run it again
 after pulling changes, from a normal or an administrator PowerShell; your
-config.json is kept.
+config.json and sounds.json are kept.
+
+His sounds play on this PC. To mute him, set "enabled": false in sounds.json.
 
   pwsh tools\win\Install-Bridge.ps1
   pwsh tools\win\Install-Bridge.ps1 -Uninstall    # remove the task, keep the folder
@@ -68,10 +70,15 @@ Write-Step "Installing Python packages"
 & $python -m pip install --disable-pip-version-check --quiet pyserial icalendar recurring-ical-events
 if ($LASTEXITCODE) { throw "pip install failed" }
 
-# 2. everything that can take a while is done: stop the one that's running
-Stop-Bridge
+# 2. his voice and sound effects. This also makes sounds.json (which moments make a noise) the first time.
+Write-Step "Making his sounds (~10s)"
+foreach ($maker in 'make_sounds.py', 'make_gag_sounds.py') {
+  $null = & $python (Join-Path $tools $maker)
+  if ($LASTEXITCODE) { throw "$maker failed" }
+}
 
-# 3. the bridge itself (his sounds come later: plan\06-bridge-audio.md)
+# 3. everything that can take a while is done: stop the one that's running, and put the new one in
+Stop-Bridge
 Copy-Item (Join-Path $tools 'buddy_bridge.py') (Join-Path $runtime 'bridge.py') -Force
 Copy-Item (Join-Path $tools 'platform_os.py') $runtime -Force
 Copy-Item (Join-Path $PSScriptRoot 'keep_running.py') $runtime -Force

@@ -31,7 +31,7 @@ of your VIPs makes him hold up a letter until Slack says you've read it (or half
 any other DM, or a message that @-mentions you, sends a paper plane looping round him, once.
 Channel traffic that doesn't tag you is never looked at, and "needs you" from Claude always wins.
 
-He also has a little ocarina voice that plays on the Mac's speakers (class Sounds): the WAVs
+He also has a little ocarina voice that plays on this computer's speakers (class Sounds): the WAVs
 come from tools/make_sounds.py and which moments make a sound lives in ~/.desk-buddy/sounds.json
 ("enabled" is the master switch; Claude Switcher's right-click menu flips it).
 
@@ -111,7 +111,7 @@ FIDGET_EVERY = (5 * 60, 15 * 60)
 # the moment a gag starts. Each sound is timed from the gag's first drawing, which comes GAG_LEAD after
 # that (his way in from the mood is padded to 12 frames at 24 fps); the night startle has no way in.
 GAG_LEAD = 0.5
-AFPLAY_LAG = 0.05                       # afplay takes a moment to start making sound
+SOUND_LAG = 0.05                        # a sound takes a moment to start (afplay; on Windows 0.01 to 0.05 s)
 # Heartbeat: "h <seconds since local midnight>" every HEARTBEAT_EVERY. If the board hears nothing
 # for a minute (bridge crashed, Mac asleep, USB power only) he goes his own way: idle and fidgeting,
 # asleep at night, with a little unplugged-cable mark. The heartbeat also tells him the time.
@@ -202,7 +202,7 @@ if sys.stderr is None:           # pythonw on Windows has no output at all: keep
     sys.stdout = sys.stderr = open(os.path.join(HOME, "bridge.out"), "a", buffering=1, encoding="utf-8", errors="replace")
 log = logging.getLogger("bridge")
 log.setLevel(logging.INFO)
-_h = logging.handlers.RotatingFileHandler(os.path.join(HOME, "bridge.log"), maxBytes=500_000, backupCount=2)
+_h = logging.handlers.RotatingFileHandler(os.path.join(HOME, "bridge.log"), maxBytes=500_000, backupCount=2, encoding="utf-8")
 _h.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
 log.addHandler(_h)
 if sys.stderr.isatty():          # run by the system, stderr is bridge.out, which only needs crashes
@@ -625,7 +625,7 @@ class Focus:
 
 
 class Sounds:
-    """Plays Lump's voice through afplay. Settings are re-read whenever sounds.json changes, so
+    """Plays Lump's voice (platform_os.play_sound). Settings are re-read whenever sounds.json changes, so
     flipping "enabled" (Claude Switcher, POST /sound, or by hand) takes effect immediately.
       {"enabled": true, "volume": 1.0, "quiet_at_night": true,
        "moments": {"needs_you": {"on": true, "pick": ["a", "c"]}, ...}}
@@ -657,6 +657,7 @@ class Sounds:
             with open(tmp, "w") as f:
                 json.dump(cfg, f, indent=2)
             os.replace(tmp, SOUNDS_FILE)
+            self.cfg, self.mtime = cfg, os.path.getmtime(SOUNDS_FILE)      # two quick changes can have the same file time
             log.info("sounds %s", "on" if cfg["enabled"] else "off")
             return cfg["enabled"]
 
@@ -687,10 +688,9 @@ class Sounds:
             if self.proc and self.proc.poll() is None:
                 self.proc.terminate()                         # one voice at a time
             try:
-                self.proc = subprocess.Popen(["afplay", "-v", str(cfg.get("volume", 1.0)), path],
-                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                self.proc = platform_os.play_sound(path, cfg.get("volume", 1.0))
             except Exception as e:
-                log.info("afplay failed: %s", e); return False
+                log.info("sound %s failed: %s", moment, e); return False
             self.last_any = self.last_at[moment] = now
             self.last_pick[moment] = k
             log.info("sound %s %s", moment, k)
@@ -715,7 +715,7 @@ class Sounds:
                     length = w.getnframes() / w.getframerate()
             except Exception:
                 length = 5.0
-            delay = max(0.0, (0 if gag == "startle" else GAG_LEAD) - AFPLAY_LAG)
+            delay = max(0.0, (0 if gag == "startle" else GAG_LEAD) - SOUND_LAG)
             if self.gag_timer:
                 self.gag_timer.cancel()
             self.gag_until = time.time() + delay + length
@@ -730,9 +730,9 @@ class Sounds:
             if self.proc and self.proc.poll() is None:
                 self.proc.terminate()                         # one voice at a time
             try:
-                self.proc = subprocess.Popen(["afplay", "-v", str(volume), path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                self.proc = platform_os.play_sound(path, volume)
             except Exception as e:
-                log.info("afplay failed: %s", e); return
+                log.info("sound gag %s failed: %s", gag, e); return
             self.last_any = time.time()
             log.info("sound gag %s (volume %s)", gag, volume)
 

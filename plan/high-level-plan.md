@@ -18,7 +18,7 @@ The firmware itself is portable - PlatformIO + Arduino-ESP32 build identically o
 | **USB-serial driver** | Apple's built-in CDC-ACM (the CH343 chip auto-attaches) | **WCH CH343SER driver must be installed manually** (biggest UX gotcha) |
 | **Flashing pacing** | `paced_esptool.py` works because of the Mac driver quirk | Needs re-testing on CH343 Windows driver; pacing likely still helpful but tunables may differ |
 | **Background service** | `launchctl bootstrap/bootout` + LaunchAgent plist | Task Scheduler "At log on" trigger, or Startup folder shortcut, or NSSM - pick one |
-| **Audio playback** | `subprocess.Popen(["afplay", …])` | Replace with `winsound.PlaySound`, `playsound3`, or a tiny cross-platform helper |
+| **Audio playback** | `subprocess.Popen(["afplay", …])` | `platform_os.play_sound`, which calls Windows' own `PlaySound` |
 | **Claude desktop app watching** | `tools/appwatch/main.swift` using macOS Accessibility API | A Python helper using UI Automation, posting the same report to `/app`. Comes after the hooks; until then the bridge runs fine without it. See `09-appwatch-windows.md`. |
 | **App in front and Code session on screen** (`Focus` in `buddy_bridge.py`) | `lsappinfo`, `ps`, `~/Library/Logs/Claude` | Windows API for the front window; the app's log and session files under `%LOCALAPPDATA%`. See `04-bridge-install-windows.md`. |
 | **Menu-bar / notch companion** (`lumpbar`) | SwiftUI `.app` built with `swiftc`, run from `~/Applications` | **Out of scope.** macOS-only feature. Windows users get the physical device only. |
@@ -59,7 +59,7 @@ The firmware itself is portable - PlatformIO + Arduino-ESP32 build identically o
 - *Rejected:* NSSM (extra download + admin), Startup folder shortcut (works but no restart-on-crash), Windows Service (needs admin + session-0 isolation complicates USB access).
 
 ### Audio
-`winsound.PlaySound(path, SND_FILENAME | SND_ASYNC)` from the standard library. Works for `.wav` which is what `make_sounds.py` already produces. No extra dependency. Wrap `afplay` call site in a tiny `tools/sound.py` module with `play(path, volume)` - note that `winsound` does not support per-call volume, so volume has to be baked in at WAV-render time or we use a slightly heavier dependency (`simpleaudio`, `pygame.mixer`). Decision: bake volume at render time in `make_sounds.py` and keep the dependency footprint zero. Covered in detail in `06-bridge-audio.md`.
+`platform_os.play_sound(path, volume)` runs `afplay` on a Mac and calls Windows' own `PlaySound` (in `winmm.dll`) on Windows. The volume is applied to a copy in memory as each sound starts, so it can change at any time, with no extra dependency. Covered in detail in `06-bridge-audio.md`.
 
 ### Hook command
 Rewrite `install_hooks.py` to detect the OS and emit:
@@ -74,7 +74,7 @@ Rewrite `install_hooks.py` to detect the OS and emit:
 3. **Phase 2 - Wi-Fi provisioning.** `Setup-WiFi.ps1` wraps `wifi_setup.py`, with the OS differences in a shared `platform_os.py`. Covered in `03-wifi-provisioning-windows.md`.
 4. **Phase 3 - bridge installation.** Python venv, Windows runtime dir, Scheduled Task, pause/resume around flashes. Covered in `04-bridge-install-windows.md`.
 5. **Phase 4 - Claude Code hooks.** `install_hooks.py` cross-platform rewrite. Covered in `05-hooks-and-statusline.md`.
-6. **Phase 5 - audio.** Swap `afplay` with a cross-platform shim; bake volume into WAVs for Windows. Covered in `06-bridge-audio.md`.
+6. **Phase 5 - audio** *(done)*. His sounds on Windows, with a volume that can change at any time. Covered in `06-bridge-audio.md`.
 7. **Phase 6 - Chat and Cowork status.** A UI Automation version of `appwatch`. Covered in `09-appwatch-windows.md`.
 8. **Phase 7 - clips and working loops** *(done)*. Making clips on Windows, and showing what Claude is doing. Covered in `10-clips-windows.md`.
 9. **Phase 8 - cleanup.** README split into `README.md` (shared) + `README-macOS.md` + `README-Windows.md`, or an OS matrix in one file. Covered in `08-readme-restructure.md`.
@@ -97,7 +97,7 @@ Rewrite `install_hooks.py` to detect the OS and emit:
 1. **PowerShell 7 or Windows PowerShell 5.1?** PS 7 (`pwsh`) has nicer JSON, ternary, `&&`/`||`, and matches what Claude Code uses on Windows. PS 5.1 is pre-installed. Default proposal: **require PS 7**, provided via `winget install Microsoft.PowerShell`.
 2. **Antivirus friction.** Some AV flags `esptool` and the bridge's HTTP listener. Add a note + a `-ExcludePath` helper for Defender? Default: **yes, document + optional helper.**
 3. **CH343 driver auto-install.** The WCH driver is signed but requires a click-through. Should the prereqs script download+launch the installer, or just open the WCH download page? Default: **download + launch, with hash check**.
-4. **Audio volume ceiling.** OK to bake per-WAV volume at render time, or do you want a runtime slider (requires `pygame`/`simpleaudio`)? Default: **bake at render time (zero-dep).**
+4. **Audio volume ceiling.** Settled: the volume in `sounds.json` works live on Windows too, with nothing extra to install.
 
 ## 8. Risks
 
@@ -117,7 +117,7 @@ plan/
   03-wifi-provisioning-windows.md Setup-WiFi.ps1 + platform_os.py shared by wifi_setup.py and ota.py
   04-bridge-install-windows.md    %LOCALAPPDATA%, venv, Scheduled Task, pause/resume helpers
   05-hooks-and-statusline.md      install_hooks.py on Windows; usage limits through the CLI
-  06-bridge-audio.md              afplay replacement; winsound; volume-baking strategy
+  06-bridge-audio.md              Playing his sounds on Windows; sound settings
   07-git-crlf.md                  .gitattributes + autocrlf stance for this repo
   08-readme-restructure.md        Splitting README; what moves where
   09-appwatch-windows.md          Chat and Cowork status through UI Automation; polling rates

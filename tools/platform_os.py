@@ -1,6 +1,6 @@
 """What differs between macOS and Windows for the desk-buddy tools: where the runtime folder is, how
-to find the board's USB port, the current Wi-Fi name, the time zone, and pausing the bridge."""
-import glob, os, re, shutil, subprocess, sys, tempfile
+to find the board's USB port, playing a sound, the current Wi-Fi name, the time zone, and pausing the bridge."""
+import array, glob, io, os, re, shutil, subprocess, sys, tempfile, time, wave
 
 IS_WIN = sys.platform.startswith("win")
 
@@ -29,6 +29,53 @@ def list_serial_ports():
         from serial.tools import list_ports
         return [p.device for p in list_ports.comports() if (p.vid, p.pid) == BOARD_USB]
     return sorted(glob.glob("/dev/cu.usbmodem*"))
+
+
+def louder(path, volume):
+    """A 16-bit WAV file's contents, with its volume changed (1 leaves it alone)."""
+    with open(path, "rb") as f:
+        data = f.read()
+    if volume == 1:
+        return data
+    with wave.open(io.BytesIO(data)) as w:
+        params, samples = w.getparams(), array.array("h", w.readframes(w.getnframes()))
+    samples = array.array("h", [max(-32768, min(32767, int(v * volume))) for v in samples])
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setparams(params); w.writeframes(samples.tobytes())
+    return out.getvalue()
+
+
+class WinSound:
+    """Windows only: a WAV playing in the background, with the parts of subprocess.Popen the bridge uses.
+    Windows plays one of these at a time for each program: starting another stops the one before."""
+    now = None                                     # the one playing. Windows reads its data as it goes, so it has to be kept
+
+    def __init__(self, path, volume):
+        import ctypes
+        self.data = louder(path, volume)
+        with wave.open(io.BytesIO(self.data)) as w:
+            length = w.getnframes() / w.getframerate()
+        self.call = ctypes.WinDLL("winmm").PlaySoundW       # Python's own winsound can't play from memory in the background
+        self.call.argtypes = [ctypes.c_char_p, ctypes.c_void_p, ctypes.c_uint32]
+        if not self.call(self.data, None, 0x1 | 0x2 | 0x4):  # SND_ASYNC, SND_NODEFAULT (no beep instead), SND_MEMORY
+            raise OSError("Windows couldn't play it (is there a speaker?)")
+        self.ends, WinSound.now = time.monotonic() + length, self
+
+    def poll(self):
+        return None if WinSound.now is self and time.monotonic() < self.ends else 0
+
+    def terminate(self):
+        if WinSound.now is self:
+            self.call(None, None, 0)
+            WinSound.now = None
+
+
+def play_sound(path, volume=1.0):
+    """Start playing a WAV and return at once. The result has poll() (None while it plays) and terminate()."""
+    if IS_WIN:
+        return WinSound(path, volume)
+    return subprocess.Popen(["afplay", "-v", str(volume), path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def front_process():

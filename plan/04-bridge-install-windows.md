@@ -25,7 +25,7 @@
 | `~/.desk-buddy/` | `%LOCALAPPDATA%\desk-buddy\` (`C:\Users\<u>\AppData\Local\desk-buddy`) |
 | `python3 -m venv` | `python -m venv` (same) |
 | `pip install pyserial icalendar recurring-ical-events` | Same |
-| `make_sounds.py` + `make_gag_sounds.py` | Same, but with volume baked in (see `06-bridge-audio.md`) |
+| `make_sounds.py` + `make_gag_sounds.py` | Same (see `06-bridge-audio.md`) |
 | `swiftc appwatch/main.swift` + codesign + LaunchAgent | **Not in this phase.** The Windows helper is phase 09. Until then the bridge runs fine without `/app` reports. |
 | LaunchAgent plist + `launchctl bootstrap` | **Scheduled Task** registered via `Register-ScheduledTask`, triggered `AtLogOn`, running under the current user with `pythonw.exe` (no console window) |
 | `launchctl bootout`/`bootstrap` for pause/resume | `Stop-ScheduledTask`/`Start-ScheduledTask`, also exposed as small helper scripts `tools\win\Pause-Bridge.ps1` / `Resume-Bridge.ps1` |
@@ -44,7 +44,7 @@
 
 ## How it's put together
 
-`Install-Bridge.ps1` creates the venv, copies `bridge.py`, `platform_os.py` and `keep_running.py` into the runtime folder, registers the task and waits for Lump to connect. Sounds aren't rendered yet; that comes with `06-bridge-audio.md`, and the bridge is silent until then.
+`Install-Bridge.ps1` creates the venv, makes his sounds, copies `bridge.py`, `platform_os.py` and `keep_running.py` into the runtime folder, registers the task and waits for Lump to connect.
 
 Things we learned on the way:
 

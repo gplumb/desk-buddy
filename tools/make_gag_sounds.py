@@ -16,10 +16,12 @@ Low thumps are kept above ~80 Hz with plenty of mid "knock", so they still read 
 """
 import argparse, json, math, os, random, struct, sys, wave
 
+from platform_os import runtime_dir
+
 SR = 44100
 FPS = 24
 TAU = 2 * math.pi
-HOME = os.path.expanduser("~/.desk-buddy")
+HOME = runtime_dir()          # ~/.desk-buddy, or %LOCALAPPDATA%\desk-buddy on Windows
 SETTINGS = os.path.join(HOME, "sounds.json")
 PEAK = 0.45          # same ceiling as his voice, so the volume slider's 2x stays clean
 LOUD = 0.16          # every gag's loudest moment is brought to this level, so they sit level with each other
@@ -780,7 +782,8 @@ def main():
     ap.add_argument("--out", default=os.path.join(HOME, "sounds"))
     ap.add_argument("--only", nargs="*")
     a = ap.parse_args()
-    try: BASE = json.load(open(SETTINGS)).get("voice", {}).get("pitch", BASE)
+    try:
+        with open(SETTINGS, encoding="utf-8-sig") as f: BASE = json.load(f).get("voice", {}).get("pitch", BASE)
     except (OSError, ValueError): pass
     os.makedirs(a.out, exist_ok=True)
     cues_path = os.path.join(a.out, "tap_cues.json")
