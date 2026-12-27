@@ -1,0 +1,21 @@
+# Line endings: LF everywhere, on every system, whatever core.autocrlf says
+* text=auto eol=lf
+
+# The Windows driver is signed: changing even a line ending in it breaks the signature
+drivers/** -text
+
+# Windows' own scripts
+*.ps1  text eol=crlf
+*.psm1 text eol=crlf
+*.cmd  text eol=crlf
+*.bat  text eol=crlf
+
+# Never text, whatever they look like inside
+*.png  binary
+*.jpg  binary
+*.gif  binary
+*.bin  binary
+*.clip binary
+*.stl  binary
+*.ttf  binary
+*.wav  binary

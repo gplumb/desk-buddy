@@ -1,89 +1,36 @@
-# 07 - Git line endings on Windows
+# 07 - Line endings
 
-**Observed:** on a fresh checkout at `D:\code\github\buddy` with `core.autocrlf=false`, `git status` shows **every file as modified**. No actual content changed; the files exist in HEAD with one line-ending style and in the working tree with another.
+**Goal:** the same files on every system, whatever Git's `core.autocrlf` is set to, and no files shown as modified when nothing changed.
 
-## Why
+**Status:** done, in `.gitattributes`.
 
-Git for Windows' installer often sets `core.autocrlf=true` by default, which converts LF→CRLF on checkout and CRLF→LF on commit. If the repo has no `.gitattributes` (this one doesn't), the working-tree copies get CRLF but HEAD stays LF - showing everything modified until the user commits or explicitly resets.
+## The rules
 
-On this machine, `core.autocrlf=false` - so it may be something else: a previous checkout with `autocrlf=true` wrote CRLF-wrapped files, then the setting flipped. Or the working tree was updated by a non-git tool.
+| Files | Line endings |
+|---|---|
+| Everything that's text | LF, on Windows too. Shell scripts don't run with CRLF. |
+| `*.ps1`, `*.psm1`, `*.cmd`, `*.bat` | CRLF on disk, the Windows convention |
+| `drivers/` | Never touched |
+| Pictures, `.bin`, `.clip`, `.stl`, fonts, sounds | Never touched |
 
-## Fix
+`core.autocrlf` no longer matters in this repo, so there's nothing to set.
 
-Two parts, both safe:
+## What was wrong
 
-### 1. Add `.gitattributes`
+- **Files shown as modified.** Git held LF, but most files on this PC had CRLF, left over from a checkout with `core.autocrlf=true`. It's `false` now. 272 files here were changed to LF, and the PowerShell scripts to CRLF. Git already held nearly all of them as LF, so only `firmware/platformio.ini` and `plan/02-flashing-windows.md` show up in the commit.
+- **The USB driver was broken in git.** `CH343SER.INF` is signed, and Microsoft's catalog (`CH343SER.CAT`) lists its exact fingerprint. Git had stored both copies with LF, which don't match it, so anyone who cloned without CRLF conversion got a driver whose signature fails. The commit puts the original bytes back. The two header files in `drivers/win/LIB` are restored too.
 
-```
-# .gitattributes - normalise line endings across platforms
-* text=auto eol=lf
+## Other checkouts
 
-# Keep these in their native form
-*.png binary
-*.jpg binary
-*.gif binary
-*.bin binary
-*.stl binary
-*.ttf binary
-*.wav binary
-
-# Shell scripts and Python: force LF even on Windows
-*.sh    text eol=lf
-*.py    text eol=lf
-
-# PowerShell: CRLF is the Windows convention
-*.ps1   text eol=crlf
-*.psm1  text eol=crlf
-*.cmd   text eol=crlf
-*.bat   text eol=crlf
-```
-
-Commit this on `Windows`. Then on any machine (Mac or Windows):
+After pulling this, a checkout that still has the old line endings can be refreshed. **This throws away uncommitted changes**, so commit or stash first:
 
 ```bash
-git add --renormalize .
-git commit -m "Normalise line endings"
+git rm --cached -r -q .
+git reset --hard
 ```
 
-This produces one tidy renormalisation commit, after which `git status` is clean.
+## How it was checked
 
-### 2. Document the recommended `core.autocrlf`
-
-With `.gitattributes` in place, `core.autocrlf` becomes advisory. Recommend:
-
-- **Windows:** `git config --global core.autocrlf true` (so new files edited in notepad-style tools get stored as LF).
-- **macOS/Linux:** `git config --global core.autocrlf input`.
-
-Add a short note in `README-Windows.md`.
-
-## What to do right now on the `Windows` branch
-
-Because the user asked us only to **plan**, not implement:
-
-- Do **not** commit the `.gitattributes` yet.
-- Do **not** run `git add --renormalize`. Both go in Phase 0 implementation after the plan is agreed.
-
-The branch `Windows` currently contains the plan folder and nothing else.
-
-## Why this matters for the port
-
-- Shell scripts (`.sh`) with CRLF line endings fail with `/usr/bin/env\r: No such file or directory` in Git Bash and WSL. Must be LF.
-- PowerShell is fine with either but conventionally CRLF.
-- Python is fine with either but tooling (black, ruff) and diffs are noisier with mixed endings.
-- The `firmware/data/lump.bin` file is binary: if `autocrlf=true` touches it without `.gitattributes`, it will corrupt it. Explicit `*.bin binary` rule prevents that - this alone is reason enough to add `.gitattributes` before anything else on Windows.
-
-## Verification
-
-After the renormalise commit, on this Windows checkout:
-
-```bash
-git status      # should be clean
-file tools/mac/flash.sh  # "ASCII text" (not "with CRLF line terminators")
-```
-
-And on the current (pre-fix) state:
-
-```bash
-git diff --stat HEAD   # show the spurious diff
-git diff tools/mac/flash.sh | head -5   # look for ^M markers (CR → LF or LF → CR)
-```
+- Checked out all the files with `core.autocrlf` set to `true`, `false` and `input`: identical each time, no CR in any `.sh` or `.py` file.
+- The fingerprint of each `CH343SER.INF` is in its catalog.
+- All the unit tests and the PowerShell tests pass.

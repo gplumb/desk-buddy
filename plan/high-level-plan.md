@@ -69,7 +69,7 @@ Rewrite `install_hooks.py` to detect the OS and emit:
 
 ## 5. Phases (what shipping order)
 
-1. **Phase 0 - branch & diagnostics** *(done: branch `Windows` exists; CRLF-diff noise documented in `07-git-crlf.md`)*.
+1. **Phase 0 - branch & diagnostics** *(done: branch `Windows` exists; line endings fixed in `07-git-crlf.md`)*.
 2. **Phase 1 - driver + first flash.** The user can plug the board in, install the CH343 driver, run a Windows flash script, and see Lump animate from the baked-in art. Covered in `01-prereqs-and-drivers.md`, `02-flashing-windows.md`.
 3. **Phase 2 - Wi-Fi provisioning.** `Setup-WiFi.ps1` wraps `wifi_setup.py`, with the OS differences in a shared `platform_os.py`. Covered in `03-wifi-provisioning-windows.md`.
 4. **Phase 3 - bridge installation.** Python venv, Windows runtime dir, Scheduled Task, pause/resume around flashes. Covered in `04-bridge-install-windows.md`.
@@ -105,7 +105,7 @@ Rewrite `install_hooks.py` to detect the OS and emit:
 - **Scheduled Task + USB access.** Tasks running as the user should have full access to COM ports, but if the user is locked and the laptop lid is closed, the task may be suspended. Document "stay logged in" or move to a tray-app launcher later.
 - **mDNS (`lump.local`).** macOS has Bonjour built in. Windows 10 1803+ supports mDNS natively, but some corporate networks block it. `ota.py` already falls back to `--host <ip>`; document it.
 - **Pyserial on Windows + CH343.** `pyserial` has a long history of issues with CH-series chips (DTR/RTS semantics differ). May need a `ser.dtr = False; ser.rts = False` re-ordering for reset-free opens - already set that way in `wifi_setup.py`, so likely fine.
-- **Line endings.** The checkout on `D:\code\github\buddy` shows every file "modified" because `core.autocrlf=false` but files are stored with LF. See `07-git-crlf.md` for the fix.
+- **Line endings.** Fixed by `.gitattributes`: LF everywhere except PowerShell and batch files, and the signed USB driver is left alone. See `07-git-crlf.md`.
 
 ## 9. Document map (what's in `plan/`)
 
@@ -118,7 +118,7 @@ plan/
   04-bridge-install-windows.md    %LOCALAPPDATA%, venv, Scheduled Task, pause/resume helpers
   05-hooks-and-statusline.md      install_hooks.py on Windows; usage limits through the CLI
   06-bridge-audio.md              Playing his sounds on Windows; sound settings
-  07-git-crlf.md                  .gitattributes + autocrlf stance for this repo
+  07-git-crlf.md                  .gitattributes: line endings, and keeping the signed driver intact
   08-readme-restructure.md        Splitting README; what moves where
   09-appwatch-windows.md          Chat and Cowork status through UI Automation; polling rates
   10-clips-windows.md             Making clips on Windows; clips that show what Claude is doing
