@@ -84,7 +84,8 @@ class StuckLabels(unittest.TestCase):
 
 class HowOften(unittest.TestCase):
     def setUp(self):
-        self.path = os.path.join(tempfile.mkdtemp(prefix="deskbuddy-pace-"), "config.json")
+        tmp = tempfile.TemporaryDirectory(prefix="deskbuddy-pace-"); self.addCleanup(tmp.cleanup)
+        self.path = os.path.join(tmp.name, "config.json")
         self.pace, self.n = appwatch.Pace(self.path), 0
 
     def write(self, text):

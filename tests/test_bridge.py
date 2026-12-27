@@ -5,10 +5,12 @@ Run with the bridge's own Python (it has pyserial):
 Nothing here touches the real board, speakers or ~/.desk-buddy: the bridge is pointed at a temp
 folder and given fake device / focus / sound objects.
 """
-import importlib.util, json, os, struct, sys, tempfile, time, unittest
+import atexit, importlib.util, json, logging, os, struct, sys, tempfile, time, unittest
 from unittest import mock
 
-HOME = tempfile.mkdtemp(prefix="deskbuddy-test-")
+_home = tempfile.TemporaryDirectory(prefix="deskbuddy-test-")
+HOME = _home.name
+atexit.register(lambda: (logging.shutdown(), _home.cleanup()))      # Windows won't delete bridge.log while it's open
 os.environ["DESKBUDDY_HOME"] = HOME
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))      # for platform_os
 _spec = importlib.util.spec_from_file_location(
@@ -669,7 +671,8 @@ class GagSoundTest(unittest.TestCase):
 
     def setUp(self):
         import wave
-        self.dir = tempfile.mkdtemp(prefix="deskbuddy-sounds-")
+        tmp = tempfile.TemporaryDirectory(prefix="deskbuddy-sounds-"); self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
         for g in ("shock", "prep", "prep_alarm", "startle"):
             with wave.open(os.path.join(self.dir, f"tap_{g}.wav"), "wb") as w:
                 w.setnchannels(1); w.setsampwidth(2); w.setframerate(44100); w.writeframes(b"\0\0" * 44100)
@@ -746,7 +749,8 @@ class PlaySound(unittest.TestCase):
     def setUp(self):
         import wave
         self.os = bridge.platform_os
-        self.path = os.path.join(tempfile.mkdtemp(prefix="deskbuddy-play-"), "a.wav")
+        tmp = tempfile.TemporaryDirectory(prefix="deskbuddy-play-"); self.addCleanup(tmp.cleanup)
+        self.path = os.path.join(tmp.name, "a.wav")
         with wave.open(self.path, "wb") as w:
             w.setnchannels(1); w.setsampwidth(2); w.setframerate(1000)
             w.writeframes(struct.pack("<4h", 100, -100, 30000, -30000) * 250)              # 1 s
@@ -1112,7 +1116,8 @@ class UsageFromTheCLI(BridgeTest):
 class FocusAcrossAccounts(unittest.TestCase):
     """Which Code session is on screen, with both copies writing to the same log."""
     def setUp(self):
-        self.support = tempfile.mkdtemp(prefix="deskbuddy-support-")
+        tmp = tempfile.TemporaryDirectory(prefix="deskbuddy-support-"); self.addCleanup(tmp.cleanup)
+        self.support = tmp.name
         for folder, local, cli in (("Claude", "local_aaa", "cli-personal"), ("Claude-Work", "local_bbb", "cli-work")):
             d = os.path.join(self.support, folder, "claude-code-sessions", "acct", "org")
             os.makedirs(d)
