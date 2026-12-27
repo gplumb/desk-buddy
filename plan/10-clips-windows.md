@@ -27,7 +27,7 @@ python tools\export_frames.py --clip coffee   # just one
 
 ## What you need
 
-- **A C++ compiler:** Visual Studio or its free Build Tools, with "Desktop development with C++". The converter uses it to check that the display will draw each frame as the browser did. Install command in `01-prereqs-and-drivers.md`.
+- **A C++ compiler:** Visual Studio or its free Build Tools, with "Desktop development with C++". The converter uses it to check that the display will draw each frame as the browser did. The install command is in the README, under "Build one".
 - **Edge** (already on Windows 11) or Chrome.
 - **FFmpeg**, only for `--gif` previews.
 

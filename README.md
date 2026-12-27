@@ -25,8 +25,46 @@ You’ll need:
 
 - A **Waveshare / SpotPear ESP32-S3-LCD-1.3** prism display. The one used here is the **ESP32-S3-LCD-1.3-C** option from [this listing](https://www.aliexpress.com/item/1005009887388696.html). Keep the stock case if you want to use the [3D-printable monitor mount](enclosure/print/).
 - A **USB-C data cable** for the first flash.
-- A **Mac** to run the bridge, and **Claude Code**. The Claude desktop app is optional and adds Chat and Cowork status.
-- **Python 3**, [PlatformIO](https://platformio.org/) (`brew install platformio`), and the Xcode command line tools (`xcode-select --install`).
+- A **Mac** or a **Windows 10 or 11 PC** to run the bridge, and **Claude Code**. The Claude desktop app is optional and adds Chat and Cowork status.
+- The tools for your computer, below.
+
+## macOS
+
+### Pre-requisites
+ - Python 3
+ - [PlatformIO](https://platformio.org/) (`brew install platformio`)
+ -  Xcode command line tools (`xcode-select --install`).
+
+## Windows
+You’ll need a USB driver and the tools in the table.
+
+Windows doesn’t come with a driver for this board. You can get one from [WCH](https://www.wch-ic.com/downloads/CH343SER_ZIP.html), or use the copy chcked into this repo. Once downloaded, or used from the repo (`drivers\win\Driver'), run `SETUP.EXE`, approve the administrator prompt, and choose _Install_.
+
+Once installed, plug in the display and run `tools\win\Check-Device.ps1` from PowerShell 7. It tells you whether Windows can see the device, and what to try if it can’t.
+
+### Pre-requisites
+Install the tools from any terminal:
+
+| Tool | What it’s for | Install |
+|---|---|---|
+| [PowerShell 7](https://aka.ms/powershell) | Runs the scripts in `tools\win`. The PowerShell that comes with Windows is too old. | `winget install --id Microsoft.PowerShell -e` |
+| [Python](https://www.python.org/downloads/) 3.11 or later | Runs the bridge and the tools. If you use the website’s installer, tick “Add python.exe to PATH”. | `winget install --id Python.Python.3.14 -e` |
+| [Git](https://git-scm.com/downloads/win) | Downloads this repo. | `winget install --id Git.Git -e` |
+| [PlatformIO](https://platformio.org/) | Builds the firmware. Install it last, from a new PowerShell 7 window. | `python -m pip install platformio` |
+
+### Optional tools
+
+| Tool | What it’s for | Install |
+|---|---|---|
+| [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/), several GB | Making his clips. Lump works without it, but his clips won’t play until you’ve made them. Skip it if you have Visual Studio with “Desktop development with C++”. | See below |
+| [FFmpeg](https://ffmpeg.org/download.html) | Saving clips as GIFs. | `winget install --id Gyan.FFmpeg -e` |
+
+```powershell
+winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+```
+
+## First-run
+On either system, download the repo:
 
 ```bash
 git clone https://github.com/csimpkins22/desk-buddy.git

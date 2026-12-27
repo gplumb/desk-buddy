@@ -45,7 +45,7 @@ The firmware itself is portable - PlatformIO + Arduino-ESP32 build identically o
 ### Toolchain
 - **PlatformIO Core (CLI) via pip**, not PlatformIO IDE. `python -m pip install platformio` and `pio` on PATH. This matches the `Mac` flow (which also uses `pio run` under the hood) and avoids pinning to VS Code.
   - *Rejected:* ESP-IDF directly (would rewrite the Arduino-based firmware), Arduino IDE (GUI coupling), platformio-ide (VS Code coupling).
-- **Python 3.11+ from python.org or `winget install Python.Python.3.12`.** Required by the existing scripts.
+- **Python 3.11+ from python.org or `winget install --id Python.Python.3.14 -e`.** Required by the existing scripts.
 - **Git Bash OR PowerShell 7.** Scripts will be provided in PowerShell; existing `.sh` scripts continue to work in Git Bash where possible, but the Windows-blessed path is `.ps1`.
 
 ### Runtime location
@@ -82,7 +82,7 @@ Rewrite `install_hooks.py` to detect the OS and emit:
 ## 6. Acceptance criteria (how we'll know v1 is done)
 
 - From a clean Windows 11 install with only `winget`, the user can:
-  1. Run one `.ps1` to install prereqs (Python, PlatformIO CLI, CH343 driver prompt).
+  1. Install the prerequisites listed in the README (PowerShell 7, Python, Git, PlatformIO, the CH343 driver).
   2. Plug the board in, run `tools\win\Flash.ps1`, and see Lump animate within ~2 minutes.
   3. Run `tools\win\Setup-WiFi.ps1`, enter SSID + password, see Lump come up at `lump.local`.
   4. Run `tools\win\Install-Bridge.ps1`, and the bridge auto-starts at next log-on.
@@ -96,7 +96,7 @@ Rewrite `install_hooks.py` to detect the OS and emit:
 
 1. **PowerShell 7 or Windows PowerShell 5.1?** PS 7 (`pwsh`) has nicer JSON, ternary, `&&`/`||`, and matches what Claude Code uses on Windows. PS 5.1 is pre-installed. Default proposal: **require PS 7**, provided via `winget install Microsoft.PowerShell`.
 2. **Antivirus friction.** Some AV flags `esptool` and the bridge's HTTP listener. Add a note + a `-ExcludePath` helper for Defender? Default: **yes, document + optional helper.**
-3. **CH343 driver auto-install.** The WCH driver is signed but requires a click-through. Should the prereqs script download+launch the installer, or just open the WCH download page? Default: **download + launch, with hash check**.
+3. **CH343 driver auto-install.** The WCH driver is signed but requires a click-through. Settled: the driver is in the repo (`drivers\win\Driver`), and the README tells people to run it. There's no prerequisites script.
 4. **Audio volume ceiling.** Settled: the volume in `sounds.json` works live on Windows too, with nothing extra to install.
 
 ## 8. Risks
@@ -112,7 +112,7 @@ Rewrite `install_hooks.py` to detect the OS and emit:
 ```
 plan/
   high-level-plan.md              (this file)
-  01-prereqs-and-drivers.md       Python, PS7, PlatformIO, CH343 driver
+  01-prereqs-and-drivers.md       What to install first (listed in the README), and why
   02-flashing-windows.md          Flash.ps1 + paced_esptool on Windows COM ports
   03-wifi-provisioning-windows.md Setup-WiFi.ps1 + platform_os.py shared by wifi_setup.py and ota.py
   04-bridge-install-windows.md    %LOCALAPPDATA%, venv, Scheduled Task, pause/resume helpers

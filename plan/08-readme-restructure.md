@@ -37,8 +37,8 @@ The rest of this README (Calendar/Slack/sound, making new clips, how the drawing
 
 Then two files under `docs/`:
 
-- `docs/install-macos.md` - the current "Build one" text, verbatim.
-- `docs/install-windows.md` - new. Covers prereqs (Phase 1), flash (Phase 2), Wi-Fi (Phase 3), bridge (Phase 4), hooks (Phase 5).
+- `docs/install-macos.md` - the Mac parts of the current "Build one" text, verbatim.
+- `docs/install-windows.md` - new. Covers prereqs (Phase 1; already written, so move them here from the README's "Build one"), flash (Phase 2), Wi-Fi (Phase 3), bridge (Phase 4), hooks (Phase 5).
 
 "Lump on your Mac" stays in `README.md` but gets a one-line note: "(Menu-bar companion is macOS only.)"
 
@@ -73,8 +73,6 @@ What exists in `tools\win` today. Check this list against the folder before writ
 | `tools/platform_os.py` | The macOS and Windows differences, shared by the bridge, `wifi_setup.py` and `ota.py`. |
 | `tools/win/tests/` | `Test-Flash.ps1`, `Test-SetupWiFi.ps1` and `Test-ForceUpdate.ps1` don't touch Lump. `Test-Bridge.ps1` stops and restarts the installed bridge. |
 
-**Still to come, so don't document as working yet:** `Install-Prereqs.ps1` (01).
-
 ## `docs/install-windows.md` outline
 
 Target length: ~80 lines, same density as the current Mac section.
@@ -88,13 +86,13 @@ You'll need:
 - A **USB-C data cable** for the first flash.
 - **Windows 10 (build 1803+)** or **Windows 11**.
 - **Claude Code**.
-- **Visual Studio** or its free **Build Tools**, with "Desktop development with C++", for his extra animations (step 6).
+- The tools and USB driver now listed in the README (01). Move that list here.
 
 Open PowerShell 7 (`pwsh`) and from the repo root:
 
 ```powershell
-# 1. Prereqs: Python, PlatformIO, CH343 driver
-tools\win\Install-Prereqs.ps1        # not written yet (01)
+# 1. Install the USB driver (once)
+drivers\win\Driver\SETUP.EXE
 
 # 2. Plug him in, check Windows sees him, and flash (first time only)
 tools\win\Check-Device.ps1
@@ -144,7 +142,7 @@ To update the bridge after pulling changes: `tools\win\Install-Bridge.ps1`.
 | File | Change |
 |---|---|
 | `README.md` | Replace "Build one" section with the OS chooser. Add the "macOS only" note to the "Lump on your Mac" section. Add the new files to "Where things live". Give the Windows folder and commands beside `~/.desk-buddy` and `python3` in the shared sections. |
-| `docs/install-macos.md` | New. Copy the old "Build one" text verbatim. |
+| `docs/install-macos.md` | New. Copy the Mac parts of "Build one" verbatim. |
 | `docs/install-windows.md` | New (outline above). |
 | `README-Windows.md` | Don't create - redundant with `docs/install-windows.md`. |
 
