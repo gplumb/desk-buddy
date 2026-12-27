@@ -24,6 +24,9 @@ design/clips/previews/
 # working notes between Claude sessions: local only
 HANDOFF.md
 
+# Claude Code permissions
+.claude/settings.local.json
+
 # Reddit/launch drafts and media: local only
 promo/
 

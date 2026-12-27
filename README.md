@@ -120,6 +120,12 @@ zsh tools/lumpbar/build.sh     # Builds and opens ~/Applications/Lump.app
 
 To start it at login, add `Lump.app` under **System Settings → General → Login Items**.
 
+### Uninstall
+
+1. **Disconnect Claude Code.** Run `python3 tools/install_hooks.py --uninstall`. It removes only Lump’s hooks and status line. If you set up a second profile, run it again with the same `--config-dir`.
+2. **Remove the bridge.** Run `tools/mac/install_bridge.sh --uninstall` on a Mac, or `tools\win\Install-Bridge.ps1 -Uninstall` on Windows.
+3. **Delete what’s left, if you like.** Lump’s settings, sounds, and clips stay in `~/.desk-buddy` (`%LOCALAPPDATA%\desk-buddy` on Windows). That includes any calendar link or Slack token you added. On a Mac, delete `~/Applications/Lump.app` too if you built it.
+
 ## Make him do something new
 
 Open Claude Code in this repo and ask it to make Lump do something. “Make him juggle” is enough to get started. The `lump-clip` skill writes the clip, bakes it, and plays it on the display. Fast mode can get an idea onto the screen in about a minute. There’s also a mode that reviews every frame.
@@ -175,3 +181,5 @@ On Windows:
 ## Credit and license
 
 Lump was created by [Joe Bentham](https://github.com/joebentham/desk-buddy). The code and 3D models are [MIT](LICENSE). The character, drawings, animations, and sounds are [CC BY-NC 4.0](LICENSE-ART.md). Credit Joe if you share your build or remix.
+
+The USB driver in [`drivers/win`](drivers/win/) is © WCH. It’s included for convenience and isn’t covered by these licenses.

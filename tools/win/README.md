@@ -13,7 +13,7 @@ Run everything from PowerShell 7, in the repo's main folder.
 | `Flash.ps1` | Builds and flashes him over USB. For the first install, or to recover him. Pauses the bridge while it runs. | `-Port COM3`, `-NoArt` (skip his drawings), `-Pacing` (slower, if a flash fails) |
 | `Setup-WiFi.ps1` | Puts him on a 2.4 GHz Wi-Fi network, or changes it. Needs the USB cable. Pauses the bridge while it runs. | `-Port COM3`, `-Forget` (clear his Wi-Fi details) |
 | `ForceUpdate.ps1` | Sends everything again over Wi-Fi, even if it hasn't changed. For everyday updates, `python tools\ota.py` sends only what's different. | `-Art`, `-App`, `-Address` |
-| `Install-Bridge.ps1` | Installs the bridge, or updates it after you pull changes. | `-Uninstall` |
+| `Install-Bridge.ps1` | Installs the bridge, or updates it after you pull changes. | `-Uninstall` (see [Uninstall](../../README.md#uninstall)) |
 | `Pause-Bridge.ps1` | Stops the bridge until you resume it or next log in. | |
 | `Resume-Bridge.ps1` | Starts it again. | |
 | `Test-Sounds.ps1` | A menu of every animation that has a sound. Pick one to see and hear it. | `-Play shock`, `-List` |
@@ -23,7 +23,7 @@ Run everything from PowerShell 7, in the repo's main folder.
 
 - **Files.** The bridge, its settings and its logs are in `%LOCALAPPDATA%\desk-buddy`.
 - **Starting up.** The bridge and the Chat and Cowork helper are scheduled tasks, `DeskBuddyBridge` and `DeskBuddyAppWatch`, that start when you log in.
-- **Chat and Cowork.** The helper reads button and status labels from the Claude app's window. The app stops updating them when it's minimised or closed to the tray, so Lump ignores it until you open it again. Claude Code isn't affected.
+- **Chat and Cowork.** The helper reads button and status labels from the Claude app's window. The app stops updating them when it's minimised or closed to the tray, so Lump ignores it until you open it again. Claude Code isn't affected. The helper checks every 2 seconds; to change that, set `"app_scan_seconds"` in `config.json` (1 or more). There's no need to restart anything.
 - **Usage limits.** The bridge asks Claude Code for them, so there's no status line to install.
 - **Sounds.** `"volume"` in `sounds.json` takes effect straight away. After changing `"voice"`, run `Install-Bridge.ps1` again to remake his sounds.
 - **Menu-bar Lump.** This is macOS only.
