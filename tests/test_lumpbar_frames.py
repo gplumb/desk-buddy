@@ -25,7 +25,9 @@ class Frames(unittest.TestCase):
     def test_every_mood_the_bridge_can_send_is_baked(self):
         src = open(LUMP).read()
         moments = re.findall(r"'(\w+)'", re.search(r"const MOMENTS = \[(.*?)\]", src).group(1))
-        self.assertEqual(sorted(self.m["moods"]), sorted(moments))
+        # Note. The bridge calls all of these "working" in /status
+        display_only = {"scribble", "hammer", "pace", "reading", "team"}
+        self.assertEqual(sorted(set(self.m["moods"]) - display_only), sorted(set(moments) - display_only))
 
     def test_strips_hold_every_frame_the_ticks_point_at(self):
         size = self.m["size"]

@@ -288,7 +288,8 @@ textarea::placeholder { color: #5E687B; }
 <script>
 (() => {
 const FPS = 24;
-const STATE_LABEL = { idle: 'Asleep', working: 'Working', alert: 'Needs you', done: 'Done', waiting: 'Waiting too long', longhaul: 'Long haul', night: 'Night', meeting: 'Meeting time', awake: 'Awake, unread', letter: 'VIP letter' };
+const STATE_LABEL = { idle: 'Asleep', working: 'Working', alert: 'Needs you', done: 'Done', waiting: 'Waiting too long', longhaul: 'Long haul', night: 'Night', meeting: 'Meeting time', awake: 'Awake, unread', letter: 'VIP letter',
+                      scribble: 'Working: scribbling', hammer: 'Working: hammering', pace: 'Working: pacing', reading: 'Working: reading', team: 'Working: with agents' };
 const CLIP_LABEL = { fidget_toss: 'Fidget: toss and turn', fidget_twitch: 'Fidget: cowlick twitch', fidget_bubble: 'Fidget: snore bubble', oops: 'Oops', hello: 'Hello' };
 const hash = i => { const s = Math.sin(i * 12.9898 + 78.233) * 43758.5453; return s - Math.floor(s); };
 
@@ -1043,8 +1044,154 @@ function pickTap() {
   for (const [g, w] of pool) if ((x -= w) < 0) return (lastGag = g);
   return (lastGag = pool[0][0]);
 }
-const MOMENTS = ['idle', 'working', 'alert', 'done', 'waiting', 'longhaul', 'night', 'meeting', 'awake', 'letter'];
-const BASE = { idle: 'idle', working: 'working', alert: 'alert', done: 'done', waiting: 'alert', longhaul: 'working', night: 'idle', meeting: 'meeting', awake: 'awake', letter: 'letter' };
+/* ---------- more ways of being busy: loops the bridge picks from while Claude works (plan/10-clips-windows.md) ----------
+   Each is a mood of its own based on "working", so he gets to and from it through the working loop. */
+(() => {
+  const TAU = Math.PI * 2, CREAM = '#FFF1DC', DARK = '#17161A', PAPER = '#F4F8FF', YELLOW = '#FFD23F', BLUE = '#5AB8FF', GREY = '#9FB0C4', RED = '#FF5A4D', BROWN = '#6B4A1F';
+  const pen = (c, colour, w) => { c.lineCap = c.lineJoin = 'round'; c.strokeStyle = colour; c.lineWidth = w; };
+  const poly = (c, P, fill, w = 2.6) => { c.beginPath(); P.forEach((p, i) => i ? c.lineTo(...p) : c.moveTo(...p)); c.closePath(); c.fillStyle = fill; c.fill(); pen(c, CREAM, w); c.stroke(); };
+  const ease = (a, b, n) => Array.from({ length: n }, (_, i) => { const t = n === 1 ? 1 : i / (n - 1); return a + (b - a) * t * t * (3 - 2 * t); });
+  const MOUTH = { smile: ['stroke', [[121, 123], [128, 127], [135, 123]], 2.8], flat: ['stroke', [[122, 125], [134, 125]], 2.8], frown: ['stroke', [[121, 127], [128, 123], [135, 127]], 2.8], o: ['oval', 128, 125, 3.6, 4.4],
+                  grin: ['mouth', [[118, 119], [138, 118], [136, 129], [128, 133], [120, 129]], [128, 130, 5, 3]] };
+  const look = (dx = 0, dy = 0, mouth = 'smile', r = 4) => [['dot', 116 + dx, 109 + dy, r], ['dot', 140 + dx, 107 + dy, r], [MOUTH[mouth][0], ...(MOUTH[mouth][0] === 'oval' ? [128 + dx * 0.7, ...MOUTH[mouth].slice(2)] : [MOUTH[mouth][1].map(([x, y]) => [x + dx * 0.7, y]), ...MOUTH[mouth].slice(2)])]];
+  const brows = (dx = 0, inner = 3) => [['stroke', [[108 + dx, 99], [121 + dx, 99 + inner]], 2.6], ['stroke', [[135 + dx, 97 + inner], [148 + dx, 96]], 2.6]];
+  const shut = [['stroke', [[110, 107], [116, 111], [122, 107]], 3], ['stroke', [[134, 105], [140, 109], [146, 105]], 3]];
+  const loop = (name, seq) => { LOOPS[name] = seq.map(([part, ticks, drawing]) => { const id = `${name}_${part}`; if (drawing) D[id] = drawing; return [id, ticks]; }); };
+
+  // --- scribble: at a big pad on an easel. Four lines, a think, no: crosses it out, tears it off, starts again
+  const PX = 16, PY = 58, PW = 78, PH = 96, ROW = k => PY + 24 + k * 18, LONG = [58, 50, 56, 34];
+  const easel = c => { pen(c, BROWN, 5); for (const [a, b] of [[[34, 150], [20, 202]], [[78, 150], [94, 202]], [[56, 150], [56, 196]]]) { c.beginPath(); c.moveTo(...a); c.lineTo(...b); c.stroke(); } };
+  const written = (c, n, seed, x0 = PX, y0 = 0) => {                     // n lines, the last one part done
+    pen(c, DARK, 3);
+    for (let k = 0; k < Math.ceil(n); k++) {
+      const part = Math.min(1, n - k), pts = [];
+      for (let j = 0; j <= 7 * part; j++) pts.push([x0 + 10 + LONG[k] * j / 7, ROW(k) + y0 + (j % 2 ? -4 : 3)]);
+      if (pts.length > 1) { openPath(c, boil(pts, seed % 3 + k * 9, 0.8)); c.stroke(); }
+    }
+  };
+  const pad = (n, { cross = 0, fall = null } = {}) => (c, d, seed) => {
+    c.save(); easel(c);
+    c.fillStyle = PAPER; c.beginPath(); c.rect(PX, PY, PW, PH); c.fill(); pen(c, CREAM, 3); c.stroke();
+    if (fall === null) { written(c, n, seed);
+      if (cross) { pen(c, RED, 6); openPath(c, boil([[PX + 10, PY + 20], [PX + 40, PY + 50], [PX + 68, PY + 84]], seed % 3, 1)); c.stroke(); }
+      if (cross > 1) { openPath(c, boil([[PX + 68, PY + 18], [PX + 38, PY + 52], [PX + 10, PY + 86]], seed % 3 + 5, 1)); c.stroke(); } }
+    c.fillStyle = BROWN; c.beginPath(); c.roundRect(PX - 4, PY - 8, PW + 8, 12, 3); c.fill(); pen(c, CREAM, 2.4); c.stroke();
+    if (fall !== null) { const s = 1 - fall * 0.62, x = PX + PW / 2 - 4 + fall * 6, y = PY + 60 + fall * 78; c.translate(x, y); c.rotate(-0.25 - fall * 1.5);     // the old page, crumpling as it drops
+      poly(c, boil([[-32 * s, -40 * s], [4 * s, -34 * s], [34 * s, -38 * s], [28 * s, 2], [36 * s, 38 * s], [2, 32 * s], [-34 * s, 40 * s], [-26 * s, -4]], seed % 3, 1.5), PAPER, 2.4); pen(c, RED, 3.4); c.beginPath(); c.moveTo(-18 * s, -20 * s); c.lineTo(18 * s, 20 * s); c.moveTo(18 * s, -20 * s); c.lineTo(-18 * s, 20 * s); c.stroke(); }
+    c.restore();
+  };
+  const pencil = (x, y, up) => c => { c.save(); c.translate(x, y); c.rotate(up ? -0.5 : -2.5); c.fillStyle = YELLOW; c.beginPath(); c.rect(5, -4, 24, 8); c.fill(); pen(c, CREAM, 1.8); c.stroke(); c.fillStyle = DARK; c.beginPath(); c.moveTo(5, -4); c.lineTo(-3, 0); c.lineTo(5, 4); c.closePath(); c.fill(); c.stroke(); c.restore(); };
+  const writer = (face, hand, back, o = {}) => xf(D.N, { dx: 46, face, ...o, extra: { arm: [[138, 142], hand], front: (c, d, seed) => { back(c, d, seed); }, ...(o.extra || {}) } });
+  const wr = (face, tip, back, o) => { const d = writer(face, [tip[0] + 26, tip[1] + 10], () => {}, o); d.back = back; d.front = pencilAt(tip); return d; };
+  const pencilAt = ([x, y]) => c => { c.save(); c.translate(x, y); c.rotate(0.45); c.fillStyle = YELLOW; c.beginPath(); c.rect(7, -4, 26, 8); c.fill(); pen(c, CREAM, 1.8); c.stroke(); c.fillStyle = DARK; c.beginPath(); c.moveTo(7, -4); c.lineTo(-1, 0); c.lineTo(7, 4); c.closePath(); c.fill(); c.restore(); };
+  const sc = [['blank', 4, wr(look(-12, 0, 'smile'), [PX + 12, ROW(0)], pad(0))]];
+  for (let k = 0; k < 4; k++) for (const p of [0.45, 1]) {
+    const tip = [PX + 10 + LONG[k] * p, ROW(k)];
+    sc.push([`w${k}${p === 1 ? 'b' : 'a'}`, 4, wr(look(-12 + p * 4, k * 1.4, 'flat', 3.8), tip, pad(k + p), { rot: p === 1 ? 0.02 : -0.02 })]);
+  }
+  sc.push(['think', 14, wr([...look(-8, -7, 'o', 3.8)], [106, 66], pad(4))]);
+  sc.push(['no', 6, wr([...look(-10, 1, 'frown', 3.8), ...brows(-10)], [100, 100], pad(4))]);
+  sc.push(['x1', 4, wr([...look(-10, 1, 'frown', 3.8), ...brows(-10)], [PX + 68, PY + 84], pad(4, { cross: 1 }), { rot: -0.05 })]);
+  sc.push(['x2', 6, wr([...look(-10, 1, 'frown', 3.8), ...brows(-10)], [PX + 10, PY + 86], pad(4, { cross: 2 }), { rot: -0.07 })]);
+  [0.05, 0.4, 0.75, 1].forEach((f, i) => sc.push([`fall${i}`, i === 3 ? 6 : 2, wr(look(-10, i * 2, i === 3 ? 'smile' : 'flat', 3.8), [98, 96 + i * 3], pad(0, { fall: f }))]));
+  loop('scribble', sc);
+
+  // --- hammer: three whacks at a small machine, a hopeful look at it, a puff of smoke, and back to it
+  const machine = ({ jolt = 0, needle = -0.9, smoke = -1, glow = false } = {}) => (c, d, seed, tick) => {
+    c.save(); c.translate(192 + jolt, 201); c.rotate(jolt * 0.02);
+    pen(c, CREAM, 3); c.beginPath(); c.moveTo(20, -58); c.lineTo(24, -76); c.stroke(); c.fillStyle = glow ? YELLOW : RED; c.beginPath(); c.arc(25, -79, 5, 0, TAU); c.fill(); c.stroke();
+    c.fillStyle = BLUE; c.beginPath(); c.roundRect(-34, -58, 68, 52, 6); c.fill(); c.stroke();
+    c.fillStyle = GREY; for (const x of [-26, 14]) { c.beginPath(); c.rect(x, -7, 12, 7); c.fill(); c.stroke(); }
+    c.fillStyle = PAPER; c.beginPath(); c.arc(-10, -34, 14, 0, TAU); c.fill(); c.stroke(); pen(c, RED, 3); c.beginPath(); c.moveTo(-10, -32); c.lineTo(-10 + Math.sin(needle) * 11, -32 - Math.cos(needle) * 11); c.stroke();
+    c.fillStyle = CREAM; for (const y of [-46, -33, -20]) { c.beginPath(); c.arc(20, y, 3.4, 0, TAU); c.fill(); }
+    if (smoke >= 0) { pen(c, GREY, 3); for (let k = 0; k < 3; k++) { c.beginPath(); c.arc(-22 + k * 13 + smoke * 2, -70 - smoke * 9 - (k % 2) * 9, 6 + smoke * 2 + k, 0, TAU); c.stroke(); } }
+    c.restore();
+  };
+  const mallet = (hand, a) => c => { c.save(); c.translate(...hand); c.rotate(a); pen(c, CREAM, 7.5); c.beginPath(); c.moveTo(0, 6); c.lineTo(0, -34); c.stroke(); pen(c, BROWN, 4); c.beginPath(); c.moveTo(0, 6); c.lineTo(0, -34); c.stroke();
+    c.fillStyle = GREY; c.beginPath(); c.roundRect(-17, -48, 34, 18, 4); c.fill(); pen(c, CREAM, 2.8); c.stroke(); c.restore(); };
+  const bang = c => { pen(c, YELLOW, 4); for (const a of [-2.7, -2.1, -1.4, -0.7]) { c.beginPath(); c.moveTo(182 + Math.cos(a) * 24, 140 + Math.sin(a) * 18); c.lineTo(182 + Math.cos(a) * 40, 140 + Math.sin(a) * 32); c.stroke(); } };
+  const smith = (face, hand, a, box, o = {}, hit) => xf(D.N, { dx: -44, ...o, face, extra: { arm2: [[116, 144], hand], back: box, front: c => { mallet(hand, a)(c); if (hit) bang(c); } } });
+  const grit = [...look(8, 2, 'flat', 3.8), ...brows(8)], ha = [];
+  for (let k = 0; k < 3; k++) {
+    ha.push([`up${k}`, k ? 6 : 8, smith(grit, [138, 104], -0.55, machine({ needle: -0.9 + k * 0.5 }), { rot: -0.05, ky: 1.03 })]);
+    ha.push([`mid${k}`, 2, smith(grit, [150, 122], 0.35, machine({ needle: -0.9 + k * 0.5 }), { rot: 0.02 })]);
+    ha.push([`hit${k}`, 2, smith([...shut.map(s => [s[0], s[1].map(([x, y]) => [x + 8, y + 2]), s[2]]), ['stroke', [[127, 126], [141, 125]], 2.8]], [150, 146], 1.25, machine({ jolt: k % 2 ? -4 : 4, needle: -0.4 + k * 0.5 }), { rot: 0.07, ky: 0.95 }, true)]);
+    ha.push([`rest${k}`, 4, smith(grit, [150, 144], 1.2, machine({ needle: -0.4 + k * 0.5 }), { rot: 0.05, ky: 0.98 })]);
+  }
+  ha.push(['peer', 14, smith(look(12, 3, 'o', 4.4), [134, 150], 2.75, machine({ needle: 0.6, glow: true }), { rot: 0.1 })]);
+  [0, 1, 2].forEach(k => ha.push([`puff${k}`, 4, smith(look(10, 0, 'frown', 4.2), [132, 150], 2.75, machine({ jolt: k % 2 ? 3 : -3, needle: 0.2 - k * 0.5, smoke: k }), { rot: 0.02 - k * 0.02 })]));
+  ha.push(['sigh', 8, smith([...look(8, 2, 'frown', 3.8), ...brows(8, -3)], [132, 150], 2.75, machine({ needle: -0.9, smoke: 3 }), { ky: 0.97 })]);
+  loop('hammer', ha);
+
+  // --- pace: to and fro with a thought over his head, its dots filling in. At each end he stops: nearly had it
+  const thought = n => (c, d) => {
+    const x = d.curl[2][0], y = d.curl[2][1] - 30; c.save(); pen(c, CREAM, 2.8); c.fillStyle = '#000';
+    c.beginPath(); c.roundRect(x - 33, y - 14, 66, 28, 14); c.fill(); c.stroke(); c.beginPath(); c.arc(x - 9, y + 20, 3.2, 0, TAU); c.stroke();
+    c.fillStyle = CREAM; for (let k = 0; k < 3; k++) { c.beginPath(); c.arc(x - 17 + k * 17, y, k < n ? 5 : 2, 0, TAU); c.fill(); } c.restore();
+  };
+  const turned = d => { const X = ([x, y]) => [256 - x, y];                // the same drawing facing the other way
+    return { ...d, body: d.body.map(X), curl: d.curl.map(X), shadow: [256 - d.shadow[0], d.shadow[1]], face: d.face.map(m => m[0] === 'stroke' || m[0] === 'mouth' ? [m[0], m[1].map(X), ...m.slice(2)] : [m[0], 256 - m[1], ...m.slice(2)]) }; };
+  const walker = (x, i, n, face) => xf(D.N, { k: 0.84, dx: x, rot: i % 2 ? 0.11 : 0.03, ky: i % 2 ? 0.95 : 1.04, kx: 0.94, face: face || look(17, -2, 'flat', 4), extra: { front: thought(n) } });
+  const pa = [], go = ease(-54, 54, 11);
+  go.forEach((x, i) => pa.push([`r${i}`, 4, walker(x, i, i % 4)]));
+  pa.push(['turnr', 8, walker(54, 0, 3, look(2, -7, 'o', 4))]);
+  go.forEach((x, i) => pa.push([`l${i}`, 4, turned(walker(x, i, i % 4))]));
+  pa.push(['turnl', 8, turned(walker(54, 0, 3, [...shut, MOUTH.flat]))]);
+  loop('pace', pa);
+
+  // --- reading: glasses on, a scroll that never ends. His eyes run along each line, and the paper moves up a line at a time
+  const glasses = (dx, dy) => c => { pen(c, CREAM, 3); for (const x of [114, 142]) { c.beginPath(); c.arc(x + dx, 104 + dy, 12.5, 0, TAU); c.stroke(); } c.beginPath(); c.moveTo(126.5 + dx, 103 + dy); c.lineTo(129.5 + dx, 103 + dy); c.stroke(); };
+  const scroll = (shift, lift = 0) => (c, d, seed) => {
+    const top = 142 - lift; c.save();
+    c.fillStyle = PAPER; c.beginPath(); c.moveTo(84, top); c.lineTo(172, top); c.lineTo(172, 190); c.quadraticCurveTo(176, 203, 196, 202); c.lineTo(222, 202); c.lineTo(222, 208); c.lineTo(100, 208); c.quadraticCurveTo(84, 206, 84, 190); c.closePath(); c.fill(); pen(c, CREAM, 2.8); c.stroke();
+    pen(c, GREY, 2.4); c.beginPath(); c.arc(222, 201, 7, 0, TAU); c.fillStyle = PAPER; c.fill(); c.stroke();
+    pen(c, DARK, 2.8);
+    for (let k = 0; k < 4; k++) { const y = top + 13 + k * 13 - shift; if (y < top + 8 || y > 196) continue; const w = [66, 54, 62, 46][(k + d.page) % 4]; c.beginPath(); c.moveTo(95, y); c.lineTo(95 + w, y); c.stroke(); }
+    c.fillStyle = PAPER; c.beginPath(); c.roundRect(78, top - 7, 100, 13, 6); c.fill(); pen(c, CREAM, 2.8); c.stroke(); c.restore();
+  };
+  const reader = (x, y, page, shift, o = {}) => { const paper = scroll(shift, o.lift || 0), specs = glasses(0, o.nod || 0); return { ...xf(D.N, { ky: o.ky || 1, face: [['dot', 114 + x, 105 + y + (o.nod || 0), 4], ['dot', 142 + x, 105 + y + (o.nod || 0), 4], ...(o.brow || []), MOUTH[o.mouth || 'flat']] }), page,
+    front: (c, d, seed) => { specs(c); paper(c, d, seed); for (const s of [-1, 1]) { c.save(); c.translate(128 + s * 49, 143 - (o.lift || 0)); closedPath(c, boil([[-9, -6], [0, -9], [9, -6], [10, 3], [4, 9], [-4, 9], [-10, 3]], seed + s, 0.8)); c.fillStyle = tint; c.fill(); c.strokeStyle = CREAM; inkStroke(c, 3); c.restore(); } } }; };
+  const re = [];
+  for (let page = 0; page < 4; page++) {
+    [-5, -2, 2, 5].forEach((x, i) => re.push([`p${page}${i}`, 4, reader(x, 4, page, 0, { mouth: page === 2 ? 'o' : page === 3 ? 'smile' : 'flat' })]));
+    re.push([`t${page}`, 2, reader(-1, 3, page, 6, { lift: 5, mouth: page === 2 ? 'o' : 'flat' })]);
+    if (page === 2) re.push(['huh', 10, reader(0, -2, 3, 0, { mouth: 'o', brow: [['stroke', [[106, 86], [120, 84]], 2.6], ['stroke', [[136, 84], [150, 86]], 2.6]] })]);
+  }
+  loop('reading', re);
+
+  // --- team: he has a hard hat on and two little ones at work, one at a laptop and one with a hammer
+  const mate = (c, d, seed) => {
+    c.save(); c.lineJoin = c.lineCap = 'round'; c.fillStyle = 'rgba(255,241,220,.10)'; c.beginPath(); c.ellipse(d.shadow[0] + 2, 203, d.shadow[1], 4, 0, 0, TAU); c.fill();
+    c.save(); c.translate(2.5, 1.5); closedPath(c, boil(d.body, seed + 57, 1.2)); c.fillStyle = tint; c.fill(); c.restore();
+    c.strokeStyle = CREAM; closedPath(c, boil(d.body, seed + 7, 1.2)); inkStroke(c, 3); openPath(c, boil(d.curl, seed + 27, 0.8)); inkStroke(c, 2.6); drawFace(c, d, seed); c.restore();
+  };
+  const small = (dx, face, o = {}) => xf(D.N, { k: 0.46, dx, face: face.map(m => m[0] === 'dot' ? ['dot', m[1], m[2], 7] : m[0] === 'stroke' ? ['stroke', m[1], 4] : m), ...o });
+  const hat = (c, d) => { const [x, y] = d.curl[0]; c.save(); c.translate(x - 2, y + 11); c.rotate(-0.04); c.fillStyle = YELLOW; c.beginPath(); c.arc(0, 0, 23, Math.PI, TAU); c.closePath(); c.fill(); pen(c, CREAM, 3); c.stroke(); c.beginPath(); c.roundRect(-30, -3, 60, 8, 4); c.fill(); c.stroke(); c.beginPath(); c.moveTo(0, -23); c.lineTo(0, -5); c.stroke(); c.restore(); };
+  const crew = (face, arms, beat, o = {}) => ({ ...xf(D.N, { k: 0.72, dx: 0, dy: -4, ...o, face }), ...arms, front: (c, d, seed) => {
+    hat(c, d);
+    mate(c, small(-88, look(6, 4, 'smile'), { rot: beat % 2 ? 0.05 : 0, ky: beat % 2 ? 0.96 : 1 }), seed);
+    c.save(); poly(c, [[62, 202], [86, 202], [84, 196], [60, 196]], GREY, 2.2); poly(c, [[84, 197], [94, 172], [89, 170], [79, 197]], BLUE, 2.2);
+    pen(c, CREAM, 2.4); for (const x of beat % 2 ? [64, 75] : [69, 80]) { c.beginPath(); c.moveTo(x, 191); c.lineTo(x - 1, 184); c.stroke(); } c.restore();
+    const down = beat % 4 === 3; mate(c, small(79, look(-6, 4, down ? 'flat' : 'smile'), { rot: down ? -0.09 : 0.04 }), seed + 1);
+    c.save(); poly(c, [[152, 202], [174, 202], [174, 187], [152, 187]], BROWN, 2.2); c.translate(182, 181); c.rotate(down ? -1.25 : beat % 4 === 2 ? 0.1 : -0.35); pen(c, CREAM, 4.5); c.beginPath(); c.moveTo(0, 2); c.lineTo(0, -18); c.stroke(); c.fillStyle = GREY; c.beginPath(); c.roundRect(-9, -26, 18, 10, 2); c.fill(); pen(c, CREAM, 2); c.stroke(); c.restore();
+    if (down) { pen(c, YELLOW, 3); for (const [a, b] of [[[157, 178], [151, 170]], [[166, 176], [166, 166]]]) { c.beginPath(); c.moveTo(...a); c.lineTo(...b); c.stroke(); } }
+  } });
+  const L_ARM = { arm: [[101, 146], [74, 134]] }, R_ARM = { arm2: [[156, 146], [183, 134]] }, UP = { arm: [[101, 142], [80, 116]], arm2: [[156, 142], [177, 116]] }, te = [];
+  for (let b = 0; b < 8; b++) te.push([`l${b}`, 4, crew(look(-13, 5, b < 4 ? 'smile' : 'flat'), L_ARM, b, { rot: -0.03 })]);
+  for (let b = 0; b < 8; b++) te.push([`r${b}`, 4, crew(look(13, 5, b < 4 ? 'smile' : 'flat'), R_ARM, b, { rot: 0.03 })]);
+  for (let b = 0; b < 4; b++) te.push([`y${b}`, 4, crew([...shut, MOUTH.grin], UP, b, { ky: b % 2 ? 0.96 : 1.04 })]);
+  loop('team', te);
+
+  // the ways in and out, all by way of the working loop
+  const first = n => LOOPS[n][0][0];
+  for (const n of ['scribble', 'hammer', 'pace', 'reading', 'team']) {
+    TRANS[`working>${n}`] = [['W2', 2], ['H1', 4], ['N', 4], [first(n), 2]];
+    TRANS[`${n}>working`] = [[first(n), 2], ['N', 4], ['H1', 4], ['W1', 2]];
+  }
+})();
+const MOMENTS = ['idle', 'working', 'alert', 'done', 'waiting', 'longhaul', 'night', 'meeting', 'awake', 'letter', 'scribble', 'hammer', 'pace', 'reading', 'team'];
+const BASE = { idle: 'idle', working: 'working', alert: 'alert', done: 'done', waiting: 'alert', longhaul: 'working', night: 'idle', meeting: 'meeting', awake: 'awake', letter: 'letter',
+               scribble: 'working', hammer: 'working', pace: 'working', reading: 'working', team: 'working' };
 // route between moods: direct transition if drawn, otherwise via the base mood
 function nextHop(a, b) {
   if (TRANS[`${a}>${b}`]) return `${a}>${b}`;

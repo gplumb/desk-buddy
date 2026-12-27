@@ -87,6 +87,7 @@ You'll need:
 - A **USB-C data cable** for the first flash.
 - **Windows 10 (build 1803+)** or **Windows 11**.
 - **Claude Code**.
+- **Visual Studio** or its free **Build Tools**, with "Desktop development with C++", for his extra animations (step 6).
 
 Open PowerShell 7 (`pwsh`) and from the repo root:
 
@@ -118,6 +119,7 @@ To update the bridge after pulling changes: `tools\win\Install-Bridge.ps1`.
 
 - **Chat and Cowork status** comes from a small helper that reads the Claude desktop app's labels (09). It needs no permission prompt, but it can't see the app when its window is closed to the tray.
 - The **menu-bar / notch companion** (`Lump.app`) is macOS only.
+- Sounds play on the PC, because Lump has no speaker. `"enabled": false` in `sounds.json` mutes him.
 - Sounds: per-sound volume is baked into the WAVs at render time. To change it, edit `%LOCALAPPDATA%\desk-buddy\sounds.json` and re-run `python tools\make_sounds.py`.
 - The bridge runs as a Scheduled Task named `DeskBuddyBridge`. `Pause-Bridge.ps1` and `Resume-Bridge.ps1` stop and start it.
 - The runtime dir is `%LOCALAPPDATA%\desk-buddy\` (not `~/.desk-buddy`).

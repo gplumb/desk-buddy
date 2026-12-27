@@ -2,11 +2,17 @@
 
 **Goal:** make the bridge's sound effects work on Windows without adding a heavy dependency.
 
+## Where the sound plays, and how to turn it off
+
+Lump has no speaker, so every sound plays on the computer running the bridge.
+
+To mute him, set `"enabled": false` in `sounds.json`, or send `off` to `POST /sound`. Both already work and take effect straight away, so this phase only has to keep them working on Windows. `Install-Bridge.ps1` should copy `tools/lump_sounds.json` there the first time, as the Mac installer does.
+
 ## What `buddy_bridge.py` does today
 
 Grepped call sites (`tools/buddy_bridge.py`):
-- Line ~573: `subprocess.Popen(["afplay", "-v", str(cfg.get("volume", 1.0)), path], …)`
-- Line ~616: same, for gag sounds.
+- In `Sounds.play`: `subprocess.Popen(["afplay", "-v", str(cfg.get("volume", 1.0)), path], …)`
+- In `Sounds._start_gag`: same, for gag sounds.
 
 `afplay` is the macOS built-in command. It streams a WAV, kills on process-exit, supports a `-v` volume multiplier.
 
@@ -142,5 +148,5 @@ Keep this as a feature-flagged escape hatch in `sound.py`; don't ship it by defa
 2. Trigger a hook that plays a sound (e.g. Stop event).
 3. Hear the correct sound at the right volume.
 4. Trigger a gag (tap the glass): sound plays and overlaps / cuts off correctly.
-5. Flip `sounds.json`'s `enabled` to `false`, re-run `make_sounds.py`, confirm silence.
+5. Set `"enabled": false` in `sounds.json`. He should go quiet straight away, with nothing re-run.
 6. Unit test: play two sounds back-to-back, assert the second one starts after the first finishes (`.poll()` returns 0 before the second `.Popen`).

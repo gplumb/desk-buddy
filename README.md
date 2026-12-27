@@ -50,7 +50,7 @@ The bridge picks up changes to `~/.desk-buddy/config.json` as you make them.
 | `slack_vips` | Takes names as they appear in Slack. Lump holds up a letter while a DM from one of them is unread. |
 | `auto_clips` | Set to `false` to turn off automatic clip playback. |
 
-Sound settings live in `~/.desk-buddy/sounds.json`. Set `"enabled": false` to mute him. For a second Claude Code profile, run `python3 tools/install_hooks.py --config-dir ~/.claude-work`.
+Lump has no speaker, so his sounds play on the computer running the bridge. Sound settings live in `~/.desk-buddy/sounds.json`. Set `"enabled": false` to mute him. For a second Claude Code profile, run `python3 tools/install_hooks.py --config-dir ~/.claude-work`.
 
 ### Lump on your Mac
 
@@ -76,7 +76,7 @@ python3 tools/export_frames.py --clip all
 curl -X POST --data coffee 127.0.0.1:47823/play
 ```
 
-GIF export needs ffmpeg. Clips need Wi-Fi and an awake Mac. The display can keep up to 32 clips in memory until it restarts. The bridge can also play clips automatically when Claude finishes, runs tests, searches, edits files, starts an agent, needs an answer, or sits idle.
+Making clips needs a browser and a C++ compiler. On a Mac, that’s Google Chrome and the Xcode command line tools. On Windows, it’s Edge, which is already installed (Chrome is used instead if you have it), and Visual Studio or its free Build Tools with “Desktop development with C++”. GIF export needs ffmpeg. Clips need Wi-Fi and an awake Mac. The display can keep up to 32 clips in memory until it restarts. While Claude works, Lump types, scribbles, hammers, or paces at random. He reads while Claude searches or reads, and directs two helpers while agents run. The bridge can also play clips automatically when Claude finishes, runs tests, searches, edits files, starts an agent, needs an answer, or sits idle.
 
 ## How the drawing works
 
@@ -88,7 +88,7 @@ To work on his core animations, start the preview and open <http://localhost:876
 python3 tools/export_frames.py 8767
 ```
 
-When you’re happy with the result, bake it with `python3 tools/export_frames.py --bake`. You’ll need Google Chrome and the Xcode command line tools. That writes `firmware/data/lump.bin`. Send it over Wi-Fi with `python3 tools/ota.py --art`, or use `tools/mac/flash.sh` over USB.
+When you’re happy with the result, bake it with `python3 tools/export_frames.py --bake`. It needs the same browser and compiler as making clips. That writes `firmware/data/lump.bin`. Send it over Wi-Fi with `python3 tools/ota.py --art`, or use `tools/mac/flash.sh` over USB.
 
 ## Where things live
 

@@ -328,12 +328,122 @@ class WorkClips(BridgeTest):
         self.assertEqual(self.played(), [])
 
     def test_still_looks_tired_after_ten_minutes(self):
+        p = mock.patch.object(bridge, "BUSY_LOOPS", ["working"]); p.start(); self.addCleanup(p.stop)      # just typing: BusyLoops has the mix
         for _ in range(11):
             self.b.sound_tick(self.clock()); self.clock.advance(60); self.tool("Read")
         self.b.update()
         self.assertEqual(self.b.sent_mood, "longhaul")
         self.hook("PermissionRequest", "a", tool_name="Bash")
         self.assertEqual(self.b.sent_mood, "alert")
+
+
+class BusyLoops(BridgeTest):
+    """What he does while Claude works: team, reading, or a random one."""
+    def setUp(self):
+        super().setUp()
+        self.hook("UserPromptSubmit", "a")
+
+    def sent(self):
+        return self.b.sent_mood
+
+    def tool(self, name, ev="PreToolUse", sid="a", **extra):
+        self.hook(ev, sid, tool_name=name, **extra)
+
+    def wait(self, secs):
+        for _ in range(secs):
+            self.clock.advance(1); self.b.tick(self.clock())
+
+    def test_every_loop_is_drawn(self):
+        with open(os.path.join(os.path.dirname(__file__), "..", "design", "lump.html"), encoding="utf-8") as f:
+            moments = f.read().split("const MOMENTS = [")[1].split("]")[0]
+        for n in bridge.BUSY_LOOPS + ["reading", "team"]:
+            self.assertIn(f"'{n}'", moments)
+
+    def test_random_ones_change_and_never_repeat(self):
+        seen, since = [self.sent()], 0
+        for _ in range(500):
+            self.wait(1); since += 1; self.b.sessions["a"]["t"] = self.clock()
+            if self.sent() != seen[-1]:
+                self.assertGreaterEqual(since, 30); self.assertLessEqual(since, 62)
+                seen.append(self.sent()); since = 0
+        self.assertGreater(len(seen), 7)
+        self.assertLessEqual(set(seen), set(bridge.BUSY_LOOPS))
+
+    def test_reading_starts_after_the_minimum_and_ends_by_itself(self):
+        first = self.sent()
+        self.tool("Read"); self.wait(13)
+        self.assertEqual(self.sent(), first)
+        self.wait(3)
+        self.assertEqual(self.sent(), "reading")
+        self.wait(30)
+        self.assertIn(self.sent(), bridge.BUSY_LOOPS)
+
+    def test_a_different_tool_ends_reading_but_not_before_the_minimum(self):
+        self.wait(16); self.tool("Bash", tool_input={"command": "grep -rn x ."})
+        self.assertEqual(self.sent(), "reading")
+        self.tool("Edit"); self.wait(5)
+        self.assertEqual(self.sent(), "reading")
+        self.wait(11)
+        self.assertIn(self.sent(), bridge.BUSY_LOOPS)
+
+    def test_a_late_answer_from_a_read_does_not_bring_reading_back(self):
+        self.tool("Read"); self.tool("Edit"); self.tool("Read", "PostToolUse"); self.wait(16)
+        self.assertIn(self.sent(), bridge.BUSY_LOOPS)
+
+    def test_team_until_the_last_agent_is_back(self):
+        self.wait(16); self.tool("Agent"); self.tool("Agent"); self.tool("Read"); self.wait(16)
+        self.assertEqual(self.sent(), "team")
+        self.hook("SubagentStop", "a", agent_type="Explore"); self.wait(16)
+        self.assertEqual(self.sent(), "team")
+        self.hook("SubagentStop", "a", agent_type=""); self.wait(2)              # one of Claude Code's own helpers
+        self.assertEqual(self.sent(), "team")
+        self.hook("SubagentStop", "a", agent_type="Explore"); self.wait(1)
+        self.assertNotEqual(self.sent(), "team")
+
+    def test_an_agent_that_never_started_or_went_quiet_is_forgotten(self):
+        self.wait(16); self.tool("Agent"); self.tool("Agent", "PermissionDenied"); self.wait(16)
+        self.assertNotEqual(self.sent(), "team")
+        self.tool("Agent"); self.wait(9 * 60)
+        self.assertEqual(self.sent(), "awake" if self.b.sessions["a"].get("unseen") else "idle")
+        self.tool("Edit"); self.wait(16)
+        self.assertNotEqual(self.sent(), "team")
+
+    def test_carries_on_after_a_permission_prompt(self):
+        self.wait(5); before = self.sent()
+        self.hook("PermissionRequest", "a", tool_name="Bash")
+        self.assertEqual(self.sent(), "alert")
+        self.wait(5); self.tool("Bash", "PostToolUse")
+        self.assertEqual(self.sent(), before)
+
+    def test_no_change_during_a_clip_then_the_same_one_again(self):
+        self.wait(16); before = self.sent()
+        self.b.event("loading"); self.tool("Agent"); self.wait(7)
+        self.assertEqual(self.sent(), before)
+        self.wait(2)
+        self.assertEqual(self.sent(), "team")
+
+    def test_a_tap_puts_him_back(self):
+        before = self.sent(); self.b.board_line("tap"); self.b.dev.sent.clear(); self.wait(9)
+        self.assertIn("s " + before, self.b.dev.sent)
+
+    def test_older_drawings_get_typing(self):
+        self.wait(16); self.tool("Agent"); self.assertEqual(self.sent(), "team")
+        self.b.board_line("err unknown mood")
+        self.assertEqual(self.b.dev.sent[-1], "s working")
+        self.wait(20); self.assertEqual(self.sent(), "working")
+        self.b.resend(); self.assertEqual(self.sent(), "team")
+
+    def test_long_job_only_changes_the_typing(self):
+        seen = set()
+        for _ in range(1500):
+            self.wait(1); self.b.sessions["a"]["t"] = self.clock()
+            if self.clock() - NOON > 602: seen.add(self.sent())
+        self.assertEqual(seen, {"longhaul", "scribble", "hammer", "pace"})
+
+    def test_status_still_says_working(self):
+        self.wait(16); self.tool("Agent")
+        st = self.b.status()
+        self.assertEqual((st["mood"], st["sent"]), ("working", "team"))
 
 
 class AppWatcher(BridgeTest):

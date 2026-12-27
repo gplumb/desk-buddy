@@ -6,7 +6,7 @@
 
 ## Where his animations live
 
-- **In the drawings file** (`firmware/data/lump.bin`, 1.3 MB): his 10 moods, the moves between them, fidgets and the tap gags. They're always on the display.
+- **In the drawings file** (`firmware/data/lump.bin`, 1.6 MB): his 15 moods, the moves between them, fidgets and the tap gags. They're always on the display.
 - **Clips** (`design/clips/*.js`): 234 small programs that draw in a browser. The display can't run those, so `export_frames.py` turns each one into a `.clip` file of simple drawing instructions, about 76 KB on average. They're drawings, not images.
 - The bridge keeps the `.clip` files in `%LOCALAPPDATA%\desk-buddy\clips` and sends one over Wi-Fi the first time it's needed (0.1 to 0.4 s). The display keeps it in memory until he restarts.
 
@@ -21,9 +21,15 @@ python tools\export_frames.py --clip coffee   # just one
 |---|---|
 | Clips in the display's memory | 32 at most, 10 of them the tap reactions. When full, he drops the one played longest ago and the bridge sends it again when needed. |
 | Size of one clip | 2 MB at most; aim for under 150 KB |
-| Space for drawings on the display | 11.9 MB, with 1.3 MB used. All the clips come to 17.8 MB, so they can't all be stored there. |
+| Space for drawings on the display | 11.9 MB, with 1.6 MB used. All the clips come to 17.8 MB, so they can't all be stored there. |
 | Sending | Wi-Fi only, even with the USB cable in |
 | Interrupting | Never. A new mood, including "needs you", waits for the clip to end (usually under 10 s). |
+
+## What you need
+
+- **A C++ compiler:** Visual Studio or its free Build Tools, with "Desktop development with C++". The converter uses it to check that the display will draw each frame as the browser did. Install command in `01-prereqs-and-drivers.md`.
+- **Edge** (already on Windows 11) or Chrome.
+- **FFmpeg**, only for `--gif` previews.
 
 ## Changes to the converter
 
@@ -71,20 +77,20 @@ python tools\ota.py --art                # sends it over Wi-Fi; he restarts
 
 `--bake` is tested on Windows: with nothing changed, it makes the same `lump.bin` as the one in the repo, byte for byte. Sending has worked from Windows too (phase 03). To go back to the old drawings, restore `lump.bin` from git and send it again.
 
-## Next: more variety while he's busy
+## More variety while he's busy
 
-**Status:** planned, not started. Start once the work above is committed.
+**Status:** built and on Lump, with the bridge rules installed. The loops look right on the real screen. Still to judge: whether the timings suit a normal day.
 
-While Claude works he has one loop, 1.2 s long: **typing on a laptop**. (`design/lump.html` calls it "reading a note", which is out of date.) Add five more. Two show what Claude is doing, and the rest of the time he picks at random:
+While Claude worked he had one loop, 1.2 s long: **typing on a laptop**. (`design/lump.html` calls it "reading a note", which is out of date.) There are now five more. Two show what Claude is doing, and the rest of the time he picks at random:
 
 | Loop | When | Idea |
 |---|---|---|
-| `team` | At least one agent is running | Two small Lumps work beside him while he looks from one to the other |
-| `reading` | Claude is searching or reading | He leans over a long page and follows the lines, turning it now and then |
+| `team` | At least one agent is running | In a hard hat, he points at two small Lumps in turn, then cheers. One types, one hammers |
+| `reading` | Claude is searching or reading | Glasses on, following the lines of a long scroll that moves up as he goes |
 | `working` (today's) | Random mix | Typing on a laptop |
-| `scribble` | Random mix | Writing on a big sheet of paper, crossing it out, starting again |
+| `scribble` | Random mix | Writing on a big pad on an easel, crossing it out, tearing it off, starting again |
 | `hammer` | Random mix | Hammering at a small machine, stopping to check it, hammering again |
-| `pace` | Random mix | Walking up and down, thinking, with a turn at each end |
+| `pace` | Random mix | Walking up and down with a thought bubble, stopping at each end |
 
 The random mix covers everything else: editing, running commands and thinking. Aim for 3 to 5 s a loop, so they repeat less obviously than typing does. Only the busy state changes.
 
@@ -132,8 +138,12 @@ To go back, restore `lump.bin` and `main.cpp` from git, then send the drawings f
 
 ### Unknowns
 
-- Whether scribbling and hammering are easy to tell apart on a 240-pixel screen. Step 1 answers that.
-- Whether two small helpers read well at that size in `team`. The fallback is one.
-- Whether the display draws `team` fast enough, with three Lumps in every frame. A frame usually takes about 24 ms now (`draw_ms` in `bridge.log`), and he needs about 42 ms or less for the full 24 frames a second.
-- Whether `pace` looks right. His feet aren't drawn, so the walk has to come from his bounce and lean. The clips' `kit.walk` does this already.
-- Whether the 15 s minimum and the 30 to 60 s changes feel right. That needs a normal day's use.
+Answered:
+
+- **Scribbling and hammering are easy to tell apart.** One has an easel and pencil, the other a blue machine and mallet.
+- **`team` draws fast enough.** The new loops change picture at most every 83 ms (typing can change every 42 ms). On Lump, `team` took 47 to 56 ms a picture, `scribble` 43 to 54, `reading` 44 to 46, `hammer` 42 to 47 and `pace` 23 to 42. All five ran at their full 12 pictures a second. A new loop that changes every 42 ms would need simpler drawings than these.
+- **`team` and `pace` look right on the real screen**, with two small helpers and a walk made from his bounce and lean.
+
+Still open:
+
+- Whether the 15 s minimum and the 30 to 60 s changes feel right. That needs a normal day's use. They're `LOOP_LEAST` and `LOOP_EVERY` in `buddy_bridge.py`; run `Install-Bridge.ps1` after changing them.

@@ -121,7 +121,7 @@ static bool mapArt() {
   return true;
 }
 
-constexpr int MAX_MOODS = 12, MAX_SRC = 33;                    // source 0 is the flash art, the rest are clips
+constexpr int MAX_MOODS = 20, MAX_SRC = 33;                    // source 0 is the flash art, the rest are clips
 constexpr int MAX_SEQ = 750 + MAX_SRC - 1;                     // 750 sequences in the art, and one for each clip
 enum Kind : uint8_t { LOOP = 0, TRANS = 1, EVENT = 2 };
 struct Src {                                    // where a sequence's frames live
@@ -487,13 +487,13 @@ static uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) { return lgfx::color565(r, 
 static bool overlayVisible() {
   if (offlineMark(millis())) return true;
   const String& m = A.moodName[target];
-  bool workingMood = m == "working" || m == "longhaul", alertMood = m == "alert" || m == "waiting";
+  bool workingMood = A.moodName[A.base[target]] == "working", alertMood = m == "alert" || m == "waiting";
   return (ovWorking > 0 && !workingMood) || ovWaiting >= 2 || (ovWaiting >= 1 && !alertMood) || (ovUnseen > 0 && m != "done");
 }
 static void drawOverlay(uint32_t now) {
   if (offlineMark(now)) drawOfflineMark(now);
   const String& m = A.moodName[target];
-  bool workingMood = m == "working" || m == "longhaul", alertMood = m == "alert" || m == "waiting";
+  bool workingMood = A.moodName[A.base[target]] == "working", alertMood = m == "alert" || m == "waiting";
   float t = now / 1000.f;
   if (ovWorking > 0 && !workingMood) {
     for (int i = 0; i < 3; i++) {

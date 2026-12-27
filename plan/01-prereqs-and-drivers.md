@@ -13,7 +13,7 @@
 | **PlatformIO Core (CLI only)** | Firmware build/upload | `python -m pip install --user platformio` then make sure `%APPDATA%\Python\Python312\Scripts` is on PATH (or use `python -m platformio` everywhere) |
 | **WCH CH343SER driver** | USB-serial chip on the ESP32-S3-LCD-1.3-C. Windows has **no built-in driver** for CH343 (it has one for CH340, not CH343). | Download from `https://www.wch-ic.com/downloads/CH343SER_ZIP.html`, run `SETUP.EXE`, approve. Driver version ≥ 1.5 is known-good.<br><br>Run `tools\win\Check-Device.ps1` once installed.|
 | **FFmpeg** (optional) | Only if you want `tools/export_frames.py --gif` to produce GIFs | `winget install --id Gyan.FFmpeg -e` |
-| **Visual Studio C++ tools** (optional) | Only if you make clips or bake art (`export_frames.py`) | Visual Studio, or its free Build Tools, with "Desktop development with C++". See `10-clips-windows.md`. |
+| **Visual Studio C++ tools** | His extra animations. The repo has them as source, so each PC converts them (`export_frames.py`). Lump works without them, but never plays a clip. It's a download of several GB. | Visual Studio with "Desktop development with C++", or the free Build Tools: `winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"`. See `10-clips-windows.md`. |
 | **Chromium browser for `--bake`** | Only if you'll bake art locally (`export_frames.py --bake`) | **Nothing to install - Microsoft Edge ships with Windows 11 and will be used automatically.** If you'd rather use Chrome, `winget install --id Google.Chrome -e` and `export_frames.py` will pick it up; Chrome takes precedence when both are present. |
 
 ## Explicitly NOT required (unlike macOS)
@@ -44,6 +44,15 @@ function Need($id, $name) {
 Need 'Microsoft.PowerShell'       'PowerShell 7'
 Need 'Python.Python.3.12'         'Python 3.12'
 Need 'Git.Git'                    'Git for Windows'
+
+# C++ compiler, for his extra animations. It's a big download, so ask first, and skip it if any Visual Studio has it
+$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+$cpp = if (Test-Path $vswhere) { & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath }
+if ($cpp) { Write-Host '[ok] C++ compiler' }
+elseif ((Read-Host 'Install the C++ compiler for his extra animations (several GB)? [y/N]') -eq 'y') {
+  winget install --id Microsoft.VisualStudio.2022.BuildTools -e --accept-package-agreements --accept-source-agreements `
+    --override '--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended'
+}
 
 # PlatformIO: pip, user scope
 python -m pip install --user --upgrade platformio

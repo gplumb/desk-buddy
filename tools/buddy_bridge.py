@@ -145,6 +145,13 @@ WORK_CLIPS = {
     "long": ["loading", "metronome", "slow_motion"],                   # a command that has run for LONG_COMMAND
 }
 WORK_GAP = 60
+# What he does while Claude works, between clips. With an agent running it's "team", while Claude searches or
+# reads it's "reading", and otherwise one of BUSY_LOOPS at random ("working" is typing on his laptop). Each is a
+# mood in design/lump.html based on "working": to add a random one, draw it and put its name in BUSY_LOOPS.
+BUSY_LOOPS = ["working", "scribble", "hammer", "pace"]
+LOOP_EVERY = (30, 60)                   # a different random one after this long
+LOOP_LEAST = 15                         # stay in any of them at least this long: Claude can change tools every second
+READING_LASTS = 30                      # "reading" goes on this long after the last search or read
 CLIP_LASTS = 12                         # about as long as a clip takes, with the way in and out
 LONG_COMMAND = 45
 WORK_TOOLS = {**dict.fromkeys(("Read", "Grep", "Glob", "LSP", "WebSearch", "WebFetch"), "search"),
@@ -230,6 +237,31 @@ def work_kind(ev, p):
             return "search" if LOOKING.match((p.get("tool_input") or {}).get("command") or "") else None
         return WORK_TOOLS.get(tool)
     return None
+
+
+def is_looking(p):
+    """Is this tool a search or a read?"""
+    tool = p.get("tool_name")
+    if tool in SHELL_TOOLS:
+        return bool(LOOKING.match((p.get("tool_input") or {}).get("command") or ""))
+    return WORK_TOOLS.get(tool) == "search"
+
+
+def note_work(s, ev, p, now):
+    """Keep track of what this session is up to, for loop_locked: "looked" is when it last searched or read
+    (gone once it does something else), "agents" how many it has running."""
+    if now - s["t"] > STALE["working"]:
+        s.pop("agents", None)                   # it went quiet: an agent's stop may never have come
+    if ev == "PreToolUse":
+        if is_looking(p): s["looked"] = now
+        else: s.pop("looked", None)
+        if p.get("tool_name") in AGENT_TOOLS: s["agents"] = s.get("agents", 0) + 1
+    elif ev == "PostToolUse":
+        if s.get("looked") and is_looking(p): s["looked"] = now
+    elif ev in ("UserPromptSubmit", "Stop", "StopFailure"):
+        s.pop("looked", None)
+    if (ev == "SubagentStop" and p.get("agent_type")) or (ev in ("PostToolUseFailure", "PermissionDenied") and p.get("tool_name") in AGENT_TOOLS):
+        s["agents"] = max(0, s.get("agents", 0) - 1)        # it finished, or never started
 
 
 def clip_names():
@@ -365,7 +397,7 @@ class Device:
                     # board rebooted, or it had given up on us (no heartbeat) and gone its own way
                     if "lump ready" in text or text == "resync":
                         self._call(self.on_ready)
-                    elif (text == "tap" or text.startswith(("gag ", "clip gone ", "tapclip "))) and self.on_line:
+                    elif (text == "tap" or text.startswith(("gag ", "clip gone ", "tapclip ", "err unknown mood"))) and self.on_line:
                         self._call(self.on_line, text)
                     elif text == "err pairing":
                         log.info("the board refused our pairing token: run %s again", platform_os.WIFI_SCRIPT)
@@ -790,6 +822,9 @@ class Buddy:
         self.clips_sent = {}                      # clip name -> file time of the copy the board has
         self.last_clip, self.clip_kind, self.recent_clips = 0.0, {}, []    # clips played unprompted: when, by kind, which
         self.last_work_clip = 0.0                 # ...and when he last showed what Claude is doing (WORK_CLIPS)
+        self.loop, self.loop_since, self.loop_until = None, 0.0, 0.0       # what he does while Claude works: see loop_locked
+        self.last_random = None                   # the last of BUSY_LOOPS he did
+        self.loops_known = True                   # False once the board says it has no such mood (older drawings)
         self.clip_days = {}                       # time-of-day clip -> the day it last played
         self.meeting_clipped = set()              # meeting starts he's already done a clip for
         self.taps_loaded = 0.0
@@ -852,6 +887,7 @@ class Buddy:
             s = self.sessions.setdefault(sid, {"state": "idle", "t": now, "cwd": p.get("cwd", "")})
             if p.get("transcript_path"):
                 s["account"] = account_of_config(p["transcript_path"])
+            note_work(s, ev, p, now)
             state = None
             if ev == "SessionStart":
                 state = "idle"
@@ -1014,6 +1050,10 @@ class Buddy:
             self.gag_sound(text[4:].strip())
         elif text.startswith("clip gone "):          # he made room for a newer clip: send this one again when it's next asked for
             self.clips_sent.pop(text[10:].strip(), None)
+        elif text == "err unknown mood" and self.loops_known and self.sent_mood == self.loop:
+            log.info("his drawings don't have %s: typing instead (send the new ones with tools/ota.py --art)", self.loop)
+            self.loops_known = False
+            self.update()
         elif text.startswith("tapclip "):            # a tap set off one of the clips, which ends asleep: put his mood back after it
             self.resync_at = time.time() + 8
 
@@ -1049,6 +1089,8 @@ class Buddy:
             else:
                 what = "giggle"
             self.last_active = now
+            if base == "working":                   # the gag leaves him typing: back to what he was doing after it
+                self.resync_at = now + 8
         log.info("tap: %s", what)
         self.update()
 
@@ -1143,12 +1185,34 @@ class Buddy:
         with self.lock:
             return self.mood_locked(time.time())
 
+    def loop_locked(self, now):
+        """What he does while Claude works: "team", "reading", or one of BUSY_LOOPS, changed now and then."""
+        if not self.loops_known:
+            return "working"
+        if self.loop and now <= self.resync_at:
+            return self.loop                        # a clip or gag is playing: he goes back to the same thing after it
+        if self.loop and now - self.loop_since < LOOP_LEAST:
+            return self.loop
+        busy = [s for s in self.sessions.values() if self._effective(s, now) == "working"]
+        if any(s.get("agents") for s in busy): new = "team"
+        elif any(now - s.get("looked", 0) < READING_LASTS for s in busy): new = "reading"
+        elif self.loop in BUSY_LOOPS and now < self.loop_until: new = self.loop
+        else:
+            new = random.choice([n for n in BUSY_LOOPS if n != self.last_random] or BUSY_LOOPS)
+            self.last_random, self.loop_until = new, now + random.uniform(*LOOP_EVERY)
+        if new != self.loop:
+            log.info("busy loop: %s", new)
+            self.loop, self.loop_since = new, now
+        return self.loop
+
     # ---- talking to the board ----
     def update(self, force=False):
         with self.lock:
             now = time.time()
             m, c = self.mood_locked(now), self.counts_locked(now)
-            # the board gets here on its own after 10 minutes of the working loop, but every clip starts that count again
+            if m == "working":
+                m = self.loop_locked(now)
+            # tired typing takes over from typing on a long job (the board only does this after 10 minutes of typing without a break)
             if m == "working" and self.working_since and now - self.working_since >= LONG_JOB_AFTER:
                 m = "longhaul"
         if force or m != self.sent_mood:
@@ -1223,6 +1287,7 @@ class Buddy:
 
     def resend(self):
         self.sent_mood = self.sent_overlay = self.sent_colour = self.sent_prep = None
+        self.loops_known = True                         # he may have new drawings
         self.clips_sent = {}                            # he may have restarted, and clips don't survive that
         if time.time() - self.taps_loaded > 60:
             self.taps_loaded = time.time()

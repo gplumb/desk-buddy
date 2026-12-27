@@ -76,7 +76,7 @@ Rewrite `install_hooks.py` to detect the OS and emit:
 5. **Phase 4 - Claude Code hooks.** `install_hooks.py` cross-platform rewrite. Covered in `05-hooks-and-statusline.md`.
 6. **Phase 5 - audio.** Swap `afplay` with a cross-platform shim; bake volume into WAVs for Windows. Covered in `06-bridge-audio.md`.
 7. **Phase 6 - Chat and Cowork status.** A UI Automation version of `appwatch`. Covered in `09-appwatch-windows.md`.
-8. **Phase 7 - clips and working loops** *(clips done, working loops next)*. Making clips on Windows, and showing what Claude is doing. Covered in `10-clips-windows.md`.
+8. **Phase 7 - clips and working loops** *(done)*. Making clips on Windows, and showing what Claude is doing. Covered in `10-clips-windows.md`.
 9. **Phase 8 - cleanup.** README split into `README.md` (shared) + `README-macOS.md` + `README-Windows.md`, or an OS matrix in one file. Covered in `08-readme-restructure.md`.
 
 ## 6. Acceptance criteria (how we'll know v1 is done)
