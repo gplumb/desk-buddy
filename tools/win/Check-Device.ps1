@@ -20,16 +20,16 @@ function Write-Ok($text)      { Write-Host "[ok]   $text" -ForegroundColor Green
 function Write-Warn($text)    { Write-Host "[warn] $text" -ForegroundColor Yellow }
 function Write-Err($text)     { Write-Host "[err]  $text" -ForegroundColor Red }
 
-# WCH's USB vendor ID. Every CH34x / CH910x serial chip reports this.
-$WCH_VID = 'VID_1A86'
+# Lump's USB chip, a WCH CH343. (WCH's other chips, 1A86 with another PID, are on many Arduino-style boards.)
+$CH343_ID = 'VID_1A86&PID_55D3'
 
 Write-Section 'Looking for a CH343 serial device'
 
 $ch343 = Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue |
-  Where-Object { $_.InstanceId -match $WCH_VID -or $_.FriendlyName -match 'CH34' }
+  Where-Object { $_.InstanceId -match $CH343_ID }
 
 if (-not $ch343) {
-    Write-Err 'No WCH CH34x device is attached.'
+    Write-Err 'No CH343 device is attached.'
 
     Write-Section 'Is any USB device enumerating at all?'
     $usbCount = (Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue |
@@ -46,6 +46,7 @@ if (-not $ch343) {
     exit 1
 }
 
+$found = $false
 foreach ($dev in $ch343) {
     Write-Host ''
     Write-Host "Device: $($dev.FriendlyName)"
@@ -59,7 +60,7 @@ foreach ($dev in $ch343) {
             -KeyName 'DEVPKEY_Device_ProblemCode' -ErrorAction SilentlyContinue).Data
         if ($problem) { Write-Host "  ProblemCode: $problem" }
         Write-Host 'Fixes: unplug/replug, try a different port, or reinstall the CH343 driver' -ForegroundColor White
-        Write-Host '       from driver\windows\Driver\CH343SER.INF.' -ForegroundColor White
+        Write-Host '       from drivers\win\Driver\CH343SER.INF.' -ForegroundColor White
         continue
     }
 
@@ -74,15 +75,15 @@ foreach ($dev in $ch343) {
             Write-Host "Next step:" -ForegroundColor White
             Write-Host "  pwsh tools\win\Flash.ps1 -Port $port" -ForegroundColor White
             Write-Host "  (or set the COM port in whichever tool you're running)"
-            exit 0
+            $found = $true
         } else {
             Write-Warn 'Driver bound but no COM port assigned yet. Unplug/replug and re-run.'
         }
     } else {
         Write-Warn "Device enumerated under class '$($dev.Class)' - expected 'Ports'."
         Write-Host 'The CH343 driver likely isn''t bound. In Device Manager, right-click the' -ForegroundColor White
-        Write-Host 'device → Update driver → Browse → point at driver\windows\Driver.' -ForegroundColor White
+        Write-Host 'device → Update driver → Browse → point at drivers\win\Driver.' -ForegroundColor White
     }
 }
 
-exit 1
+exit ($found ? 0 : 1)

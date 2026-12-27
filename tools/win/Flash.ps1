@@ -41,19 +41,8 @@ if (-not (Test-Path $venvPython)) {
   if ($LASTEXITCODE) { throw "pip install esptool pyserial failed" }
 }
 
-# 2. port: either -Port, or the first CH343 device Windows sees
-if (-not $Port) {
-  $ch343 = Get-PnpDevice -Class Ports -PresentOnly -ErrorAction SilentlyContinue |
-    Where-Object { $_.InstanceId -match 'VID_1A86' -and $_.Status -eq 'OK' } |
-    Select-Object -First 1
-  if ($ch343) {
-    $m = [regex]::Match($ch343.FriendlyName, '\((COM\d+)\)')
-    if ($m.Success) { $Port = $m.Groups[1].Value }
-  }
-}
-if (-not $Port) {
-  throw "No CH343 COM port found. Run 'pwsh tools\win\Check-Device.ps1' to diagnose."
-}
+# 2. port: either -Port, or the one board with his USB chip
+if (-not $Port) { $Port = & (Join-Path $PSScriptRoot 'Find-Board.ps1') }
 Write-Step "Port: $Port"
 
 # 3. pause the bridge scheduled task while we hold the serial port

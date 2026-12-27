@@ -17,7 +17,7 @@
 
 ## Explicitly NOT required (unlike macOS)
 
-- **Xcode / Xcode command-line tools** - only used on macOS for `swiftc` (`appwatch`, `lumpbar`) and `codesign`. Neither feature exists on Windows and neither is being ported.
+- **Xcode / Xcode command-line tools** - only used on macOS for `swiftc` (`appwatch`, `lumpbar`) and `codesign`. `lumpbar` isn't being ported, and the Windows `appwatch` (09) is Python, so there's nothing to compile.
 - **Homebrew** - replaced by `winget`.
 - **`jq`** - replaced by PowerShell's `ConvertFrom-Json`.
 - **An IDE** - everything runs from `pwsh` or Git Bash.

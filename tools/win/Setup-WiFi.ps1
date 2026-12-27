@@ -27,19 +27,8 @@ $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 
 function Write-Step($text) { Write-Host "[$(Get-Date -Format HH:mm:ss)] $text" -ForegroundColor Cyan }
 
-# 1. port: either -Port, or the first CH343 device Windows sees
-if (-not $Port) {
-  $ch343 = Get-PnpDevice -Class Ports -PresentOnly -ErrorAction SilentlyContinue |
-    Where-Object { $_.InstanceId -match 'VID_1A86' -and $_.Status -eq 'OK' } |
-    Select-Object -First 1
-  if ($ch343) {
-    $m = [regex]::Match($ch343.FriendlyName, '\((COM\d+)\)')
-    if ($m.Success) { $Port = $m.Groups[1].Value }
-  }
-}
-if (-not $Port) {
-  throw "No CH343 COM port found. Run 'pwsh tools\win\Check-Device.ps1' to diagnose."
-}
+# 1. port: either -Port, or the one board with his USB chip
+if (-not $Port) { $Port = & (Join-Path $PSScriptRoot 'Find-Board.ps1') }
 Write-Step "Port: $Port"
 
 # 2. venv with pyserial + tzlocal (Flash.ps1 makes the same venv, without tzlocal)

@@ -35,8 +35,8 @@ def save_config(cfg):
     os.replace(CONFIG + ".tmp", CONFIG)
 
 
-def read_lines(ser, until, secs):
-    """Print the board's lines until one contains `until` (or time runs out); return it."""
+def read_lines(ser, until, secs, quiet=False):
+    """Print (unless quiet) the board's lines until one contains `until` (or time runs out); return it."""
     end = time.time() + secs
     buf = b""
     while time.time() < end:
@@ -44,11 +44,21 @@ def read_lines(ser, until, secs):
         while b"\n" in buf:
             line, buf = buf.split(b"\n", 1)
             text = line.decode(errors="replace").strip()
-            if text and not text.startswith(("ok mode", "ESP-ROM", "Build:", "rst:", "SPIWP", "mode:", "load:", "entry")):
+            if text and not quiet and not text.startswith(("ok mode", "ESP-ROM", "Build:", "rst:", "SPIWP", "mode:", "load:", "entry")):
                 print("  board:", text)
             if until in text:
                 return text
     return None
+
+
+def is_lump(ser):
+    """Does Lump answer on this port? Asked before sending a password: other boards use the same USB chip.
+    (A few tries: opening the port may have restarted him.)"""
+    for _ in range(4):
+        ser.write(b"W\n"); ser.flush()
+        if read_lines(ser, "ok wifi=", 2, quiet=True):
+            return True
+    return False
 
 
 def resolves(host, tries=4):
@@ -98,7 +108,7 @@ def main():
         sys.exit("Lump isn't plugged in by USB (needs a data cable).")
     cfg = {}
     if os.path.exists(CONFIG):
-        with open(CONFIG) as f:
+        with open(CONFIG, encoding="utf-8-sig") as f:
             cfg = json.load(f)
 
     if forget:
@@ -126,12 +136,14 @@ def main():
             ser.open()
         except serial.SerialException as e:
             sys.exit(f"Can't open {port}: {e}\nIs another program (a serial monitor?) using it?")
-        read_lines(ser, "lump ready", 4)          # opening the port may restart him: let him boot
+        if not is_lump(ser):
+            sys.exit(f"Whatever is on {port} doesn't answer like Lump, so nothing was sent to it.\n"
+                     f"Check the port, or flash him first ({FLASH_SCRIPT}).")
         ser.reset_input_buffer()
         ser.write((line + "\n").encode()); ser.flush()
         del line                                    # don't keep the password around
         if not read_lines(ser, "restarting", 5):
-            sys.exit(f"The board didn't confirm. Is the new firmware flashed ({FLASH_SCRIPT})?")
+            sys.exit(f"The board didn't confirm. Try again, or flash him again ({FLASH_SCRIPT}).")
         if forget:
             cfg.pop("lump_token", None)
         else:

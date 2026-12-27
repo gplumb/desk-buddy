@@ -42,13 +42,15 @@ Extras for debugging:  GET /status   POST /cmd  (body: a raw command such as "s 
                        ~/.desk-buddy/clips made by tools/export_frames.py --clip, sent to him over Wi-Fi)
                        GET /sound    POST /sound (body: on | off | toggle | play <moment>)
                        (play tap_<gag>_<mood> plays a gag's sound, e.g. play tap_shock_idle)
-Install as a login item with tools/mac/install_bridge.sh.
+Install as a login item with tools/mac/install_bridge.sh, or tools/win/Install-Bridge.ps1 on Windows.
 """
 import glob, http.server, json, logging, logging.handlers, os, random, re, subprocess, sys, threading, time, wave
 import serial
 
+import platform_os                       # installed next to this file
+
 HTTP_PORT = 47823
-HOME = os.environ.get("DESKBUDDY_HOME") or os.path.expanduser("~/.desk-buddy")   # tests point this elsewhere
+HOME = platform_os.runtime_dir()         # ~/.desk-buddy, or %LOCALAPPDATA%\desk-buddy on Windows (tests point it elsewhere)
 NIGHT_START, NIGHT_END = 0, 8           # local hours: night (deep sleep under the blanket) is midnight to 8am
 NIGHT_SETTLE = 5 * 60                   # after he was last up to something (or you were), regular sleep this long first
 
@@ -109,6 +111,11 @@ AFPLAY_LAG = 0.05                       # afplay takes a moment to start making 
 # for a minute (bridge crashed, Mac asleep, USB power only) he goes his own way: idle and fidgeting,
 # asleep at night, with a little unplugged-cable mark. The heartbeat also tells him the time.
 HEARTBEAT_EVERY = 15
+FOCUS_EVERY = 2                         # seconds between looks at which app is in front (and the Claude app's log)
+USB_CHECK = 5                           # while on Wi-Fi, look for a USB cable this often
+# Looking for a board that isn't there: every RETRY seconds. Wi-Fi tries slow down to every
+# RETRY_WIFI_SLOW once he's been gone RETRY_FAST_FOR, so an unplugged Lump doesn't mean constant lookups.
+RETRY, RETRY_FAST_FOR, RETRY_WIFI_SLOW = 3, 60, 15
 NET_PORT = 4210                                    # the board's command port on Wi-Fi (tools/wifi_setup.py)
 STATE_FILE = os.path.join(HOME, "state.json")     # sessions etc. survive a bridge restart
 CLIPS_DIR = os.path.join(HOME, "clips")           # extra animations sent to him over Wi-Fi when asked for (<name>.clip)
@@ -161,12 +168,14 @@ PLANE_GAP = 60                          # at most one paper plane a minute, howe
 PLANE_FRESH = 10 * 60                   # older messages (the bridge was down, the Mac asleep) get no plane
 
 os.makedirs(HOME, exist_ok=True)
+if sys.stderr is None:           # pythonw on Windows has no output at all: keep crashes in bridge.out, as launchd does
+    sys.stdout = sys.stderr = open(os.path.join(HOME, "bridge.out"), "a", buffering=1, encoding="utf-8", errors="replace")
 log = logging.getLogger("bridge")
 log.setLevel(logging.INFO)
 _h = logging.handlers.RotatingFileHandler(os.path.join(HOME, "bridge.log"), maxBytes=500_000, backupCount=2)
 _h.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
 log.addHandler(_h)
-if sys.stderr.isatty():          # under launchd stderr is bridge.out, which only needs crashes
+if sys.stderr.isatty():          # run by the system, stderr is bridge.out, which only needs crashes
     log.addHandler(logging.StreamHandler())
 
 
@@ -189,7 +198,7 @@ def clip_names():
 
 def read_config():
     try:
-        with open(CONFIG_FILE) as f:
+        with open(CONFIG_FILE, encoding="utf-8-sig") as f:      # -sig: some Windows editors add a byte order mark
             return json.load(f)
     except Exception:
         return {}
@@ -201,11 +210,10 @@ class Device:
     Reconnects when the board is unplugged, reboots or drops off the network, and moves back to
     USB as soon as a cable appears."""
 
-    USB_CHECK = 5                      # while on Wi-Fi, look for a USB cable this often (seconds)
-
     def __init__(self, on_ready, on_line=None):
         self.ser, self.lock, self.on_ready, self.on_line = None, threading.Lock(), on_ready, on_line
         self.link, self._last_err = None, {}
+        self._lost, self._wifi_next = time.time(), 0.0      # when he went missing; no Wi-Fi try before then
         threading.Thread(target=self._run, daemon=True).start()
 
     @property
@@ -214,7 +222,7 @@ class Device:
 
     @staticmethod
     def usb_ports():
-        return sorted(glob.glob("/dev/cu.usbmodem*"))
+        return platform_os.list_serial_ports()
 
     def _targets(self):
         if os.environ.get("DESKBUDDY_PORT"):
@@ -229,36 +237,61 @@ class Device:
             self._last_err[p] = msg
             log.info("can't open %s: %s", p, msg)
 
+    def _connect(self, p):
+        """Open one target; None if it can't be."""
+        try:
+            if p.startswith("socket://"):
+                import socket as so
+                # look up lump.local as IPv4 only: a general lookup waits 5 s for an IPv6
+                # answer the board never gives
+                host, port = p[len("socket://"):].rsplit(":", 1)
+                ip = so.getaddrinfo(host, int(port), so.AF_INET, so.SOCK_STREAM)[0][4][0]
+                s = serial.serial_for_url(f"socket://{ip}:{port}", timeout=0.3)
+                sock = getattr(s, "_socket", None)
+                if sock:                   # notice a board that vanished from the network
+                    sock.setsockopt(so.SOL_SOCKET, so.SO_KEEPALIVE, 1)
+                    for opt, v in (("TCP_KEEPALIVE", 10), ("TCP_KEEPIDLE", 10), ("TCP_KEEPINTVL", 5), ("TCP_KEEPCNT", 3)):
+                        if hasattr(so, opt):
+                            try: sock.setsockopt(so.IPPROTO_TCP, getattr(so, opt), v)
+                            except OSError: pass
+                s.write(f"k {read_config().get('lump_token', '')}\n".encode())
+                self.link = "wifi"
+            else:
+                s = serial.Serial(); s.port, s.baudrate, s.timeout = p, 115200, 0.3
+                s.dtr = False; s.rts = False      # don't reset the board when opening
+                s.open()
+                self.link = "usb"
+            self._last_err.pop(p, None)
+            log.info("connected to %s", p)
+            return s
+        except Exception as e:
+            self._fail(p, e)
+            return None
+
     def _open(self):
         for p in self._targets():
-            try:
-                if p.startswith("socket://"):
-                    import socket as so
-                    # look up lump.local as IPv4 only: a general lookup waits 5 s for an IPv6
-                    # answer the board never gives
-                    host, port = p[len("socket://"):].rsplit(":", 1)
-                    ip = so.getaddrinfo(host, int(port), so.AF_INET, so.SOCK_STREAM)[0][4][0]
-                    s = serial.serial_for_url(f"socket://{ip}:{port}", timeout=0.3)
-                    sock = getattr(s, "_socket", None)
-                    if sock:                   # notice a board that vanished from the network
-                        sock.setsockopt(so.SOL_SOCKET, so.SO_KEEPALIVE, 1)
-                        for opt, v in (("TCP_KEEPALIVE", 10), ("TCP_KEEPIDLE", 10), ("TCP_KEEPINTVL", 5), ("TCP_KEEPCNT", 3)):
-                            if hasattr(so, opt):
-                                try: sock.setsockopt(so.IPPROTO_TCP, getattr(so, opt), v)
-                                except OSError: pass
-                    s.write(f"k {read_config().get('lump_token', '')}\n".encode())
-                    self.link = "wifi"
-                else:
-                    s = serial.Serial(); s.port, s.baudrate, s.timeout = p, 115200, 0.3
-                    s.dtr = False; s.rts = False      # don't reset the board when opening
-                    s.open()
-                    self.link = "usb"
-                self._last_err.pop(p, None)
-                log.info("connected to %s", p)
+            wifi = p.startswith("socket://")
+            if wifi and time.time() < self._wifi_next:
+                continue
+            s = self._connect(p)
+            if s:
                 return s
-            except Exception as e:
-                self._fail(p, e)
+            if wifi and time.time() - self._lost > RETRY_FAST_FOR:
+                self._wifi_next = time.time() + RETRY_WIFI_SLOW
         return None
+
+    def _to_usb(self):
+        """On Wi-Fi: move to a USB cable if there's one that opens (another program may have the port)."""
+        for p in [] if os.environ.get("DESKBUDDY_PORT") else self.usb_ports():
+            s = self._connect(p)
+            if s:
+                log.info("USB cable found: switched from Wi-Fi")
+                with self.lock:
+                    old, self.ser = self.ser, s
+                try: old.close()
+                except Exception: pass
+                return True
+        return False
 
     def _drop(self, why):
         log.info("%s", why)
@@ -266,6 +299,7 @@ class Device:
             try: self.ser.close()
             except Exception: pass
             self.ser, self.link = None, None
+        self._lost, self._wifi_next = time.time(), 0.0
 
     def _run(self):
         buf, usb_checked = b"", 0.0
@@ -274,12 +308,13 @@ class Device:
                 buf = b""
                 self.ser = self._open()
                 if not self.ser:
-                    time.sleep(3); continue
+                    time.sleep(RETRY); continue
                 time.sleep(0.3); self._call(self.on_ready)
-            if self.link == "wifi" and time.time() - usb_checked > self.USB_CHECK:
+            if self.link == "wifi" and time.time() - usb_checked > USB_CHECK:
                 usb_checked = time.time()
-                if self.usb_ports() and not os.environ.get("DESKBUDDY_PORT"):
-                    self._drop("USB cable found: switching from Wi-Fi"); continue
+                if self._to_usb():
+                    buf = b""
+                    time.sleep(0.3); self._call(self.on_ready)
             try:
                 buf += self.ser.read(256)
                 while b"\n" in buf:
@@ -293,7 +328,7 @@ class Device:
                     elif (text == "tap" or text.startswith(("gag ", "clip gone ", "tapclip "))) and self.on_line:
                         self._call(self.on_line, text)
                     elif text == "err pairing":
-                        log.info("the board refused our pairing token: run tools/wifi_setup.py again")
+                        log.info("the board refused our pairing token: run %s again", platform_os.WIFI_SCRIPT)
             except Exception as e:
                 self._drop(f"{self.link or 'link'} lost: {e}")
 
@@ -340,7 +375,7 @@ class Calendar:
 
     def refresh(self):
         try:
-            cfg = json.load(open(CONFIG_FILE))
+            with open(CONFIG_FILE, encoding="utf-8-sig") as f: cfg = json.load(f)
         except Exception:
             return
         url = (cfg.get("calendar_ics") or "").strip()
@@ -382,12 +417,17 @@ class Calendar:
 # CLAUDE_CONFIG_DIR=~/.claude-<name>. Personal is the plain default everywhere in the bridge; another
 # account's Chat/Cowork sessions are "app:<account>:<name>" and its usage keys "<account>:five_hour".
 PERSONAL = "personal"
-APP_SUPPORT = os.path.expanduser("~/Library/Application Support")
+if platform_os.IS_WIN:                  # the packaged (MSIX) Claude app; without these folders there's just no Code session
+    APP_SUPPORT = os.path.join(platform_os.LOCAL_APPDATA, "Claude-Data")
+    APP_LOGS = os.path.join(platform_os.LOCAL_APPDATA, "Claude", "logs")
+else:
+    APP_SUPPORT = os.path.expanduser("~/Library/Application Support")
+    APP_LOGS = os.path.expanduser("~/Library/Logs/Claude")
 
 
 def account_of_config(path):
     """The account behind a Claude Code path, e.g. a hook's transcript_path (~/.claude-work/... -> work)."""
-    m = re.search(r"/\.claude-([^/]+)/", path or "")
+    m = re.search(r"[/\\]\.claude-([^/\\]+)[/\\]", path or "")
     return m.group(1).lower() if m else PERSONAL
 
 
@@ -419,7 +459,7 @@ class Focus:
     which copy it came from (its file is in that copy's data folder); "null" (no Code session
     showing) doesn't, so it's put down to the copy in front, or the one that was in front last."""
 
-    LOGS = os.path.expanduser("~/Library/Logs/Claude")
+    LOGS = APP_LOGS
     SUPPORT = APP_SUPPORT                 # Claude/ (personal), Claude-Work/ ... each with claude-code-sessions/
     FOCUS_RE = re.compile(r"setFocusedSession: sessionId=(local_[0-9a-f-]+|null)")
 
@@ -445,7 +485,7 @@ class Focus:
             path = files[0]
             acct = account_of_data_dir(path[:path.index(os.sep + "claude-code-sessions" + os.sep)])
             try:
-                with open(path) as f: self._map[local] = (acct, json.load(f).get("cliSessionId"))
+                with open(path, encoding="utf-8") as f: self._map[local] = (acct, json.load(f).get("cliSessionId"))
             except Exception: return acct, None
         return self._map[local]
 
@@ -494,17 +534,22 @@ class Focus:
             self._pos = size
             if hits: self._apply(hits[-1])
 
+    def _front(self):
+        """The account of the Claude copy in front, or None. (On Windows there's only the one copy so far.)"""
+        if platform_os.IS_WIN:
+            return PERSONAL if platform_os.is_claude_app(platform_os.front_process()) else None
+        info = subprocess.run(["lsappinfo", "info", "-only", "bundleid", "-only", "pid", subprocess.run(["lsappinfo", "front"], capture_output=True, text=True).stdout.strip()],
+                              capture_output=True, text=True, timeout=2).stdout
+        return self._front_account(info)
+
     def _run(self):
-        import subprocess
         while True:
             try:
-                info = subprocess.run(["lsappinfo", "info", "-only", "bundleid", "-only", "pid", subprocess.run(["lsappinfo", "front"], capture_output=True, text=True).stdout.strip()],
-                                      capture_output=True, text=True, timeout=2).stdout
-                self.set_front(self._front_account(info))
+                self.set_front(self._front())
                 self._poll_log()
             except Exception as e:
                 log.info("focus check failed: %s", e)
-            time.sleep(1.5)
+            time.sleep(FOCUS_EVERY)
 
 
 class Sounds:
@@ -523,7 +568,7 @@ class Sounds:
         try:
             m = os.path.getmtime(SOUNDS_FILE)
             if m != self.mtime:
-                with open(SOUNDS_FILE) as f:
+                with open(SOUNDS_FILE, encoding="utf-8-sig") as f:
                     self.cfg = json.load(f)
                 self.mtime = m
         except FileNotFoundError:
@@ -807,7 +852,7 @@ class Buddy:
                     event = None
             log.info("hook %s %s%s -> %s", ev, sid[:8], "" if s.get("account", PERSONAL) == PERSONAL else " (%s)" % s["account"], state or "-")
         clip = None
-        if ev in ("PostToolUse", "PostToolUseFailure") and p.get("tool_name") == "Bash":
+        if ev in ("PostToolUse", "PostToolUseFailure") and p.get("tool_name") in ("Bash", "PowerShell"):
             name = command_clip((p.get("tool_input") or {}).get("command") or "", ev == "PostToolUse", p)
             clip = name and self.auto_clip("command", [name])
         elif ev == "Stop":
@@ -1499,6 +1544,8 @@ class SlackWatch:
         """Is Slack the app you're using right now? (Then a plane is just noise, and a VIP message you're
         reading as it lands shouldn't get the whole letter routine.)"""
         try:
+            if platform_os.IS_WIN:
+                return re.split(r"[/\\]", platform_os.front_process())[-1].lower() == "slack.exe"
             asn = subprocess.run(["lsappinfo", "front"], capture_output=True, text=True, timeout=2).stdout.strip()
             out = subprocess.run(["lsappinfo", "info", "-only", "bundleID", asn], capture_output=True, text=True, timeout=2).stdout
             return "com.tinyspeck.slackmacgap" in out
@@ -1618,6 +1665,10 @@ class SlackWatch:
 buddy = None
 
 
+class Server(http.server.ThreadingHTTPServer):
+    allow_reuse_address = not platform_os.IS_WIN      # on Windows that lets a second bridge share the port
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -1674,9 +1725,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    try:
+        server = Server(("127.0.0.1", HTTP_PORT), Handler)      # first, so a second copy stops before it takes the board
+    except OSError as e:
+        log.info("can't listen on port %d (is the bridge already running?): %s", HTTP_PORT, e)
+        sys.exit(1)
     buddy = Buddy()
     buddy.app = AppPages(buddy)
     buddy.calendar = Calendar()
     buddy.slack = SlackWatch(buddy)
     log.info("desk-buddy bridge listening on 127.0.0.1:%d", HTTP_PORT)
-    http.server.ThreadingHTTPServer(("127.0.0.1", HTTP_PORT), Handler).serve_forever()
+    server.serve_forever()

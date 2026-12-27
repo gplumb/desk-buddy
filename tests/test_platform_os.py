@@ -40,7 +40,7 @@ class RuntimeDir(unittest.TestCase):
                 self.assertEqual(platform_os.runtime_dir(), "elsewhere")
 
     def test_defaults(self):
-        with mock.patch.dict(os.environ, {"LOCALAPPDATA": "appdata"}):
+        with mock.patch.dict(os.environ), mock.patch.object(platform_os, "LOCAL_APPDATA", "appdata"):
             os.environ.pop("DESKBUDDY_HOME", None)      # other test files set it
             with on(True):
                 self.assertEqual(platform_os.runtime_dir(), os.path.join("appdata", "desk-buddy"))
@@ -49,15 +49,29 @@ class RuntimeDir(unittest.TestCase):
 
 
 class Ports(unittest.TestCase):
-    def test_windows_matches_vendor_id(self):
-        found = [types.SimpleNamespace(device="COM1", vid=None), types.SimpleNamespace(device="COM3", vid=0x1A86),
-                 types.SimpleNamespace(device="COM4", vid=0x0403)]
+    def test_windows_matches_the_boards_chip(self):         # and not, say, an Arduino with a CH340 (1A86:7523)
+        found = [types.SimpleNamespace(device=d, vid=v, pid=p) for d, v, p in
+                 (("COM1", None, None), ("COM3", 0x1A86, 0x55D3), ("COM4", 0x0403, 0x6001), ("COM5", 0x1A86, 0x7523))]
         with on(True), mock.patch("serial.tools.list_ports.comports", return_value=found):
             self.assertEqual(platform_os.list_serial_ports(), ["COM3"])
 
     def test_mac_globs(self):
         with on(False), mock.patch.object(platform_os.glob, "glob", return_value=["/dev/cu.usbmodem2", "/dev/cu.usbmodem1"]):
             self.assertEqual(platform_os.list_serial_ports(), ["/dev/cu.usbmodem1", "/dev/cu.usbmodem2"])
+
+
+class FrontApp(unittest.TestCase):
+    def test_desktop_app_not_the_cli(self):
+        for path, want in ((r"C:\Program Files\WindowsApps\Claude_20.3155.1.0_x64__pzs8sxrjxfjjc\app\Claude.exe", True),
+                           (r"C:\Users\me\AppData\Local\AnthropicClaude\app-1.2.3\claude.exe", True),
+                           (r"C:\Users\me\.local\bin\claude.exe", False), ("", False),
+                           (r"C:\Users\me\AppData\Local\Claude-Data\claude_x\claude-code\2.1.358\abc\claude.exe", False)):
+            with self.subTest(path=path):
+                self.assertEqual(platform_os.is_claude_app(path), want)
+
+    @unittest.skipUnless(sys.platform.startswith("win"), "Windows only")
+    def test_front_process_answers(self):
+        self.assertIsInstance(platform_os.front_process(), str)       # "" when the PC is locked
 
 
 class Ssid(unittest.TestCase):
@@ -109,7 +123,7 @@ class Bridge(unittest.TestCase):
 
 class FakeBoard:
     """A serial port that answers like the firmware."""
-    def __init__(self): self.sent, self.out = [], b"lump ready\n"
+    def __init__(self, lump=True): self.sent, self.out, self.lump = [], b"", lump
     def open(self): pass
     def close(self): pass
     def flush(self): pass
@@ -118,20 +132,21 @@ class FakeBoard:
         line, nl, self.out = self.out.partition(b"\n"); return line + nl
     def write(self, data):
         self.sent.append(data.decode())
-        if data == b"W\n": self.out += STATUS.encode() + b"\n"
+        if not self.lump: self.out += b"Hello from some other board\n"
+        elif data == b"W\n": self.out += STATUS.encode() + b"\n"
         elif data == b"w\n": self.out += b"ok wifi forgotten, restarting\n"
         else: self.out += b"ok wifi saved ssid=Home, restarting\nlump ready\n"
 
 
 class WifiSetup(unittest.TestCase):
-    def run_setup(self, *args, answers=(), found=True, windows=True, cfg=None):
+    def run_setup(self, *args, answers=(), found=True, windows=True, cfg=None, lump=True):
         """Run main() against the fake board in a runtime folder that doesn't exist yet (unless cfg is given)."""
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
         home = os.path.join(tmp.name, "desk-buddy"); config = os.path.join(home, "config.json")
         if cfg is not None:
             os.makedirs(home)
             with open(config, "w") as f: json.dump(cfg, f)
-        self.board, self.shown = FakeBoard(), io.StringIO()
+        self.board, self.shown = FakeBoard(lump), io.StringIO()
         with contextlib.ExitStack() as s:
             for p in (mock.patch.object(wifi_setup, "HOME", home), mock.patch.object(wifi_setup, "CONFIG", config), on(windows),
                       mock.patch.object(wifi_setup.serial, "Serial", return_value=self.board),
@@ -152,12 +167,20 @@ class WifiSetup(unittest.TestCase):
     def test_setup(self):
         cfg = self.run_setup(answers=["Home"])
         self.assertEqual(cfg["lump_host"], "lump.local")
-        self.assertEqual(self.board.sent[0], f"w Home\thunter22\t{cfg['lump_token']}\tGMT0\n")
+        self.assertEqual(self.board.sent[1], f"w Home\thunter22\t{cfg['lump_token']}\tGMT0\n")
         self.assertNotIn("hunter22", self.shown.getvalue() + json.dumps(cfg))
 
     def test_forget_without_a_runtime_folder(self):
         self.assertEqual(self.run_setup("--forget"), {})
-        self.assertEqual(self.board.sent, ["w\n"])
+        self.assertEqual(self.board.sent, ["W\n", "w\n"])
+
+    def test_nothing_is_sent_to_another_board(self):
+        clock = iter(range(0, 10_000))                      # so waiting for an answer takes no real time
+        for args in ((), ("--forget",)):
+            with mock.patch.object(wifi_setup.time, "time", lambda: next(clock)), self.assertRaises(SystemExit) as stop:
+                self.run_setup(*args, answers=["Home"], lump=False)
+            self.assertIn("nothing was sent", str(stop.exception))
+            self.assertEqual(set(self.board.sent), {"W\n"})
 
     def test_forget_keeps_other_settings(self):
         self.assertEqual(self.run_setup("--forget", cfg={"lump_token": "x" * 24, "my_email": "a@b"}), {"my_email": "a@b"})

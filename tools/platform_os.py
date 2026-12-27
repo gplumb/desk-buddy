@@ -4,12 +4,14 @@ import glob, os, re, subprocess, sys
 
 IS_WIN = sys.platform.startswith("win")
 
-WCH_VID = 0x1A86                                   # USB vendor ID of the board's CH343 serial chip
+BOARD_USB = (0x1A86, 0x55D3)                       # USB vendor and product ID of the board's CH343 serial chip
 BRIDGE_TASK = "DeskBuddyBridge"                    # Windows scheduled task
 BRIDGE_AGENT = "com.deskbuddy.bridge"              # macOS LaunchAgent
 
 FLASH_SCRIPT = "tools/win/Flash.ps1" if IS_WIN else "tools/mac/flash.sh"
 WIFI_SCRIPT = "tools/win/Setup-WiFi.ps1" if IS_WIN else "tools/wifi_setup.py"
+
+LOCAL_APPDATA = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
 
 
 def runtime_dir():
@@ -17,8 +19,7 @@ def runtime_dir():
     if os.environ.get("DESKBUDDY_HOME"):
         return os.environ["DESKBUDDY_HOME"]
     if IS_WIN:
-        base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
-        return os.path.join(base, "desk-buddy")
+        return os.path.join(LOCAL_APPDATA, "desk-buddy")
     return os.path.expanduser("~/.desk-buddy")
 
 
@@ -26,8 +27,35 @@ def list_serial_ports():
     """USB serial ports that look like the board."""
     if IS_WIN:
         from serial.tools import list_ports
-        return [p.device for p in list_ports.comports() if p.vid == WCH_VID]
+        return [p.device for p in list_ports.comports() if (p.vid, p.pid) == BOARD_USB]
     return sorted(glob.glob("/dev/cu.usbmodem*"))
+
+
+def front_process():
+    """Windows only: the full path of the program whose window is in front, or ""."""
+    import ctypes
+    from ctypes import wintypes
+    user, kernel = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")     # our own copies: argtypes don't leak
+    user.GetForegroundWindow.restype = wintypes.HWND
+    user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    kernel.OpenProcess.restype, kernel.OpenProcess.argtypes = wintypes.HANDLE, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    pid = wintypes.DWORD()
+    user.GetWindowThreadProcessId(user.GetForegroundWindow(), ctypes.byref(pid))
+    handle = kernel.OpenProcess(0x1000, False, pid.value) if pid.value else None       # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return ""
+    try:
+        buf, size = ctypes.create_unicode_buffer(32768), wintypes.DWORD(32768)
+        return buf.value if kernel.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)) else ""
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def is_claude_app(path):
+    """Is this program the Claude desktop app? (The Claude Code CLI is called claude.exe too.)"""
+    return bool(re.search(r"\\(WindowsApps\\Claude_[^\\]*\\app|AnthropicClaude(\\[^\\]+)?)\\claude\.exe$", path, re.I))
 
 
 def current_ssid():

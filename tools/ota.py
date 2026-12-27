@@ -79,7 +79,7 @@ def main():
     a = ap.parse_args()
     want_app, want_art = (a.app or not a.art), (a.art or not a.app)
 
-    cfg = json.load(open(CONFIG)) if os.path.exists(CONFIG) else {}
+    cfg = json.load(open(CONFIG, encoding="utf-8-sig")) if os.path.exists(CONFIG) else {}
     token = cfg.get("lump_token")
     if not token:
         sys.exit(f"No pairing token in {CONFIG}: run {WIFI_SCRIPT} first (needs the USB cable once).")

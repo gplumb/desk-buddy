@@ -19,7 +19,8 @@ The firmware itself is portable - PlatformIO + Arduino-ESP32 build identically o
 | **Flashing pacing** | `paced_esptool.py` works because of the Mac driver quirk | Needs re-testing on CH343 Windows driver; pacing likely still helpful but tunables may differ |
 | **Background service** | `launchctl bootstrap/bootout` + LaunchAgent plist | Task Scheduler "At log on" trigger, or Startup folder shortcut, or NSSM - pick one |
 | **Audio playback** | `subprocess.Popen(["afplay", …])` | Replace with `winsound.PlaySound`, `playsound3`, or a tiny cross-platform helper |
-| **Claude desktop app watching** | `tools/appwatch/main.swift` using macOS Accessibility API | **Out of scope.** Bridge already tolerates a missing `/app` POST; Lump runs on Claude Code hooks alone. Do not port, do not build the Swift helper, do not install its LaunchAgent-equivalent. |
+| **Claude desktop app watching** | `tools/appwatch/main.swift` using macOS Accessibility API | A Python helper using UI Automation, posting the same report to `/app`. Comes after the hooks; until then the bridge runs fine without it. See `09-appwatch-windows.md`. |
+| **App in front and Code session on screen** (`Focus` in `buddy_bridge.py`) | `lsappinfo`, `ps`, `~/Library/Logs/Claude` | Windows API for the front window; the app's log and session files under `%LOCALAPPDATA%`. See `04-bridge-install-windows.md`. |
 | **Menu-bar / notch companion** (`lumpbar`) | SwiftUI `.app` built with `swiftc`, run from `~/Applications` | **Out of scope.** macOS-only feature. Windows users get the physical device only. |
 | **Shell scripts** (`flash.sh`, `install_bridge.sh`, `build.sh`, `export_stl.sh`) | Bash + `launchctl` + `codesign` + `/usr/bin/jq`, previously at `tools/` | Moved to `tools/mac/` (Python stays flat under `tools/`, OS-specific shells live in `tools/mac/` or `tools/win/`). Add PowerShell 7 (`.ps1`) siblings under `tools/win/` for Windows. |
 | **Status-line helper** (`statusline.sh`) | Bash + `jq` + `curl` | `.ps1` using `ConvertFrom-Json` and `Invoke-RestMethod` |
@@ -35,7 +36,6 @@ The firmware itself is portable - PlatformIO + Arduino-ESP32 build identically o
 ## 3. Non-goals (what we're explicitly NOT doing)
 
 - **No Windows version of `lumpbar`** (the menu-bar / notch companion). macOS-only. Not revisiting.
-- **No Windows version of `appwatch`** (the Claude desktop app watcher for Chat / Cowork status). The bridge tolerates a missing `/app` POST, so Lump runs on Claude Code hooks alone on Windows. Not revisiting.
 - **No WSL path.** The user asked for Windows. WSL would work but requires USB-over-IP for the serial port (`usbipd-win`) - a worse experience than native Windows. Keep WSL as a documented alternative only.
 - **No IDE coupling.** No VS Code tasks, no CLion configs, no PlatformIO IDE requirement. Everything invokable from a plain terminal.
 - **No Chocolatey/Scoop mandate.** We'll recommend `winget` (ships with Windows 11 and recent Win 10) for installs but each step must have a manual-download fallback.
@@ -52,7 +52,7 @@ The firmware itself is portable - PlatformIO + Arduino-ESP32 build identically o
 `%LOCALAPPDATA%\desk-buddy\` (e.g. `C:\Users\gplum\AppData\Local\desk-buddy\`) - NOT the user profile root, NOT OneDrive. Abstract behind a `runtime_dir()` helper so both macOS and Windows code paths stay in one Python file.
 
 ### Autostart
-**Task Scheduler** with an "At log on" trigger running `pythonw.exe %LOCALAPPDATA%\desk-buddy\venv\Scripts\pythonw.exe %LOCALAPPDATA%\desk-buddy\bridge.py`. Rationale:
+**Task Scheduler** with an "At log on" trigger running `%LOCALAPPDATA%\desk-buddy\venv\Scripts\pythonw.exe %LOCALAPPDATA%\desk-buddy\keep_running.py`, which runs the bridge and restarts it if it crashes. Rationale:
 - Built-in; no third-party dependency.
 - Scriptable from PowerShell (`Register-ScheduledTask`).
 - Survives reboots; runs as the user (no SYSTEM privileges, so it can reach HKCU + user's temp dir for state).
@@ -76,7 +76,8 @@ Rewrite `install_hooks.py` to detect the OS and emit:
 4. **Phase 3 - bridge installation.** Python venv, Windows runtime dir, Scheduled Task, pause/resume around flashes. Covered in `04-bridge-install-windows.md`.
 5. **Phase 4 - Claude Code hooks.** `install_hooks.py` cross-platform rewrite. Covered in `05-hooks-and-statusline.md`.
 6. **Phase 5 - audio.** Swap `afplay` with a cross-platform shim; bake volume into WAVs for Windows. Covered in `06-bridge-audio.md`.
-7. **Phase 6 - cleanup.** README split into `README.md` (shared) + `README-macOS.md` + `README-Windows.md`, or an OS matrix in one file. Covered in `08-readme-restructure.md`.
+7. **Phase 6 - Chat and Cowork status.** A UI Automation version of `appwatch`. Covered in `09-appwatch-windows.md`.
+8. **Phase 7 - cleanup.** README split into `README.md` (shared) + `README-macOS.md` + `README-Windows.md`, or an OS matrix in one file. Covered in `08-readme-restructure.md`.
 
 ## 6. Acceptance criteria (how we'll know v1 is done)
 
@@ -87,6 +88,7 @@ Rewrite `install_hooks.py` to detect the OS and emit:
   4. Run `tools\win\Install-Bridge.ps1`, and the bridge auto-starts at next log-on.
   5. Run `python tools\install_hooks.py`, open Claude Code, and watch Lump react to session events.
   6. Run `python tools\ota.py` to push a new art bundle wirelessly.
+  7. Use Chat or Cowork in the Claude desktop app, and watch Lump react to those too.
 - All existing macOS flows remain unchanged.
 - No PATH coupling to Xcode, no `.sln` files, no VS Code tasks required.
 
@@ -118,6 +120,7 @@ plan/
   06-bridge-audio.md              afplay replacement; winsound; volume-baking strategy
   07-git-crlf.md                  .gitattributes + autocrlf stance for this repo
   08-readme-restructure.md        Splitting README; what moves where
+  09-appwatch-windows.md          Chat and Cowork status through UI Automation; polling rates
 ```
 
 Each of the per-phase documents is standalone: it opens with its goal, lists exact file-by-file changes, gives drop-in code snippets where possible, and ends with "how to test it."

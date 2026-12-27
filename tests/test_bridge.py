@@ -10,6 +10,7 @@ from unittest import mock
 
 HOME = tempfile.mkdtemp(prefix="deskbuddy-test-")
 os.environ["DESKBUDDY_HOME"] = HOME
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))      # for platform_os
 _spec = importlib.util.spec_from_file_location(
     "buddy_bridge", os.path.join(os.path.dirname(__file__), "..", "tools", "buddy_bridge.py"))
 bridge = importlib.util.module_from_spec(_spec)
@@ -46,7 +47,8 @@ class Clock:
 class BridgeTest(unittest.TestCase):
     def setUp(self):
         for f in os.listdir(HOME):
-            os.remove(os.path.join(HOME, f))
+            if not f.startswith("bridge.log"):             # the bridge has it open, so Windows won't delete it
+                os.remove(os.path.join(HOME, f))
         self.clock = Clock(NOON)
         p = mock.patch.object(bridge.time, "time", self.clock)
         p.start(); self.addCleanup(p.stop)
@@ -321,7 +323,7 @@ class SavedState(BridgeTest):
 class DeviceLinks(unittest.TestCase):
     def device(self):
         d = bridge.Device.__new__(bridge.Device)               # no thread, no real ports
-        d._last_err = {}
+        d._last_err, d.lock, d.ser, d.link, d._lost, d._wifi_next = {}, bridge.threading.Lock(), None, None, time.time(), 0.0
         return d
 
     def write_config(self, cfg):
@@ -342,6 +344,31 @@ class DeviceLinks(unittest.TestCase):
         self.write_config({"calendar_ics": "x"})
         with mock.patch.object(bridge.Device, "usb_ports", staticmethod(lambda: [])):
             self.assertEqual(self.device()._targets(), [])
+
+    def test_wifi_tries_slow_down_but_usb_does_not(self):
+        self.write_config({"lump_token": "abcdef123456"})
+        d, tried, clock = self.device(), [], Clock(NOON)
+        d._lost = NOON
+        with mock.patch.object(bridge.time, "time", clock), mock.patch.object(bridge.Device, "usb_ports", staticmethod(lambda: ["COM3"])), \
+             mock.patch.object(d, "_connect", lambda p: tried.append(p)):
+            d._open(); clock.advance(3); d._open()
+            self.assertEqual(tried, ["COM3", "socket://lump.local:4210"] * 2)
+            clock.advance(bridge.RETRY_FAST_FOR); d._open(); tried.clear()
+            clock.advance(3); d._open()
+            self.assertEqual(tried, ["COM3"])
+            clock.advance(bridge.RETRY_WIFI_SLOW); d._open()
+            self.assertEqual(tried, ["COM3", "COM3", "socket://lump.local:4210"])
+
+    def test_stays_on_wifi_while_the_usb_port_is_busy(self):
+        d, wifi, usb = self.device(), mock.Mock(), mock.Mock()
+        d.ser, d.link = wifi, "wifi"
+        with mock.patch.object(bridge.Device, "usb_ports", staticmethod(lambda: ["COM3"])):
+            with mock.patch.object(d, "_connect", lambda p: None):
+                self.assertFalse(d._to_usb())
+            self.assertIs(d.ser, wifi); wifi.close.assert_not_called()
+            with mock.patch.object(d, "_connect", lambda p: usb):
+                self.assertTrue(d._to_usb())
+        self.assertIs(d.ser, usb); wifi.close.assert_called_once()
 
     def test_repeated_failures_are_logged_once(self):
         d = self.device()
@@ -624,6 +651,8 @@ class TwoAccounts(BridgeTest):
         self.assertEqual(bridge.account_of_config(WORK_TRANSCRIPT), "work")
         self.assertEqual(bridge.account_of_config("/Users/me/.claude/projects/-x/abc.jsonl"), "personal")
         self.assertEqual(bridge.account_of_config(None), "personal")
+        self.assertEqual(bridge.account_of_config(r"C:\Users\me\.claude-work\projects\x\abc.jsonl"), "work")
+        self.assertEqual(bridge.account_of_config(r"C:\Users\me\.claude\projects\x\abc.jsonl"), "personal")
         self.assertEqual(bridge.account_of_data_dir("/Users/me/Library/Application Support/Claude-Work"), "work")
         self.assertEqual(bridge.account_of_data_dir("/Users/me/Library/Application Support/Claude"), "personal")
 

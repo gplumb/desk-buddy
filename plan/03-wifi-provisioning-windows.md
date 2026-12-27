@@ -33,7 +33,7 @@ Until the bridge (04) and hooks (05) are in place, Lump can be on Wi-Fi but won'
 A thin wrapper in the same style as `Flash.ps1`. The prompts and serial protocol stay in `wifi_setup.py`, so they live in one place for both systems.
 
 1. Requires PowerShell 7. Parameters: `-Port COM3` (autodetected if omitted) and `-Forget`.
-2. Finds the port the way `Flash.ps1` does: a present, healthy `Ports` device with `VID_1A86`. If there isn't one, it stops and points to `Check-Device.ps1`.
+2. Finds the port with `Find-Board.ps1`, shared with `Flash.ps1`. Only Lump's exact chip counts (`1A86:55D3`), since the same maker's other chips are on many Arduino-style boards. With none it points to `Check-Device.ps1`; with several it lists them and asks for `-Port`.
 3. Reuses `tools\.venv`, creating it if missing. It installs `pyserial` and `tzlocal` if either can't be imported; the venv `Flash.ps1` creates has no `tzlocal`.
 4. Runs `wifi_setup.py --port <port>`, plus `--forget` if asked, and passes on its exit code.
 
@@ -44,13 +44,13 @@ It does not take the password as a parameter, because that would leave it in the
 | Helper | macOS (unchanged) | Windows |
 |---|---|---|
 | `runtime_dir()` | `~/.desk-buddy` | `%LOCALAPPDATA%\desk-buddy` |
-| `list_serial_ports()` | `/dev/cu.usbmodem*` | `serial.tools.list_ports`, matching USB vendor ID `0x1A86` |
+| `list_serial_ports()` | `/dev/cu.usbmodem*` | `serial.tools.list_ports`, matching USB ID `1A86:55D3` |
 | `current_ssid()` | `ipconfig getsummary en0` | `netsh wlan show interfaces` |
 | `posix_tz()` | last line of `/etc/localtime` | last line of the zone's `tzdata` file |
 | `pause_bridge()` / `resume_bridge()` | `launchctl bootout` / `bootstrap` | `schtasks /End` / `/Run` on `DeskBuddyBridge` |
 
 - **Runtime folder:** `DESKBUDDY_HOME` wins on both systems if set, because the bridge already supports it.
-- **Ports:** match the vendor ID rather than the description, as `Check-Device.ps1` and `Flash.ps1` do.
+- **Ports:** match the exact USB ID rather than the description, as the PowerShell scripts do.
 - **Network name:** a convenience only. Return `""` on any failure so the user types it. It will be blank on a PC using Ethernet with Wi-Fi off, and Windows 11 24H2 can refuse `netsh` when location access is denied.
 - **Bridge:** pausing and resuming do nothing harmful before phase 04 has created the task.
 
@@ -79,6 +79,7 @@ On failure, return `""` and never `UTC0`. The firmware trusts a saved zone over 
 - Replace the macOS-only code with the helpers above, and take the runtime folder from `runtime_dir()`.
 - Add `--port`; without it, use the first port from `list_serial_ports()`.
 - Make the messages fit both systems ("computer" instead of "Mac", and the right flash script).
+- **Check it's Lump:** ask for his Wi-Fi status before sending anything. If he doesn't answer, stop, so the password never goes to another board.
 - **Fix `--forget`:** create the runtime folder before saving. Today, if the folder doesn't exist, it wipes the board's details and then crashes.
 - **Check the name on Windows:** once the board reports `wifi=connected`, look up `lump.local` (IPv4 only, a few tries). If that fails, offer to save the `ip=` value from the board's reply as `lump_host`. Warn that the address can change unless it's reserved on the router.
 

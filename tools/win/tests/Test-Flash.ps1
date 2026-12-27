@@ -109,7 +109,7 @@ Test 'Flash.ps1 throws the documented error when no port is found' {
 
   # Confirm no CH343 is attached before relying on the throw.
   $ch343 = Get-PnpDevice -Class Ports -PresentOnly -ErrorAction SilentlyContinue |
-    Where-Object { $_.InstanceId -match 'VID_1A86' -and $_.Status -eq 'OK' } |
+    Where-Object { $_.InstanceId -match 'VID_1A86&PID_55D3' -and $_.Status -eq 'OK' } |
     Select-Object -First 1
   if ($ch343) {
     Remove-Item $fakeVenv -Recurse -Force
