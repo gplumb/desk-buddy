@@ -1,14 +1,15 @@
 """Runs the bridge, and starts it again if it dies. The DeskBuddyBridge scheduled task runs this:
 Task Scheduler itself only retries a program that couldn't be started, not one that crashed later.
+DeskBuddyAppWatch runs it too, with the name of the script to run instead: appwatch.py.
 
-Stopping the task only ends this process, so the bridge is tied to it: see die_together().
+Stopping the task only ends this process, so what it runs is tied to it: see die_together().
 
 Installed next to bridge.py by tools/win/Install-Bridge.ps1.
 """
 import ctypes, os, subprocess, sys, time
 from ctypes import wintypes
 
-BRIDGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bridge.py")
+SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), (sys.argv[1:] or ["bridge.py"])[0])
 WAIT, WAIT_MAX = 2, 60          # seconds before starting it again; doubles while it keeps dying straight away
 STEADY = 60                     # it ran at least this long: not dying straight away
 
@@ -47,7 +48,7 @@ def main():
     wait = WAIT
     while True:
         started = time.monotonic()
-        subprocess.call([sys.executable, BRIDGE])
+        subprocess.call([sys.executable, SCRIPT])
         if time.monotonic() - started >= STEADY:
             wait = WAIT
         time.sleep(wait)

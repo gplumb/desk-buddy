@@ -1182,11 +1182,21 @@ function pickTap() {
   for (let b = 0; b < 4; b++) te.push([`y${b}`, 4, crew([...shut, MOUTH.grin], UP, b, { ky: b % 2 ? 0.96 : 1.04 })]);
   loop('team', te);
 
-  // the ways in and out, all by way of the working loop
+  // the ways in and out. Straight from one to another and to and from the other moods, by way of standing up:
+  // going through "working" would flash the laptop each time
   const first = n => LOOPS[n][0][0];
   for (const n of ['scribble', 'hammer', 'pace', 'reading', 'team']) {
     TRANS[`working>${n}`] = [['W2', 2], ['H1', 4], ['N', 4], [first(n), 2]];
     TRANS[`${n}>working`] = [[first(n), 2], ['N', 4], ['H1', 4], ['W1', 2]];
+  }
+  const busy = ['scribble', 'hammer', 'pace', 'reading', 'team'], laptop = ([id]) => /^(H1|W[12])$/.test(id);
+  const others = Object.keys(TRANS).filter(k => k.endsWith('>working')).map(k => k.split('>')[0]).filter(m => m !== 'longhaul' && !busy.includes(m));
+  for (const n of busy) {
+    for (const m of busy) if (m !== n) TRANS[`${m}>${n}`] = [[first(m), 2], ['N', 4], [first(n), 2]];
+    for (const m of others) {
+      TRANS[`${m}>${n}`] = [...TRANS[`${m}>working`].filter(s => !laptop(s)), ['N', 4], [first(n), 2]];
+      TRANS[`${n}>${m}`] = [[first(n), 2], ['N', 4], ...TRANS[`working>${m}`].filter(s => !laptop(s))];
+    }
   }
 })();
 const MOMENTS = ['idle', 'working', 'alert', 'done', 'waiting', 'longhaul', 'night', 'meeting', 'awake', 'letter', 'scribble', 'hammer', 'pace', 'reading', 'team'];

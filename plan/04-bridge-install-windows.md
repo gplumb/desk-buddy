@@ -26,7 +26,7 @@
 | `python3 -m venv` | `python -m venv` (same) |
 | `pip install pyserial icalendar recurring-ical-events` | Same |
 | `make_sounds.py` + `make_gag_sounds.py` | Same (see `06-bridge-audio.md`) |
-| `swiftc appwatch/main.swift` + codesign + LaunchAgent | **Not in this phase.** The Windows helper is phase 09. Until then the bridge runs fine without `/app` reports. |
+| `swiftc appwatch/main.swift` + codesign + LaunchAgent | **Not in this phase.** The Windows helper came in phase 09, and the same script installs it. |
 | LaunchAgent plist + `launchctl bootstrap` | **Scheduled Task** registered via `Register-ScheduledTask`, triggered `AtLogOn`, running under the current user with `pythonw.exe` (no console window) |
 | `launchctl bootout`/`bootstrap` for pause/resume | `Stop-ScheduledTask`/`Start-ScheduledTask`, also exposed as small helper scripts `tools\win\Pause-Bridge.ps1` / `Resume-Bridge.ps1` |
 | `--uninstall` | `Unregister-ScheduledTask` + optional `Remove-Item` of `%LOCALAPPDATA%\desk-buddy` with `-Confirm` |

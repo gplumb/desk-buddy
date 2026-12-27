@@ -149,8 +149,10 @@ WORK_GAP = 60
 # reads it's "reading", and otherwise one of BUSY_LOOPS at random ("working" is typing on his laptop). Each is a
 # mood in design/lump.html based on "working": to add a random one, draw it and put its name in BUSY_LOOPS.
 BUSY_LOOPS = ["working", "scribble", "hammer", "pace"]
+BUSY_MOODS = {*BUSY_LOOPS, "reading", "team", "longhaul"}
 LOOP_EVERY = (30, 60)                   # a different random one after this long
 LOOP_LEAST = 15                         # stay in any of them at least this long: Claude can change tools every second
+LOOP_RESUME = 60                        # back from a celebration, a prompt or a clip within this: he carries on with the same one
 READING_LASTS = 30                      # "reading" goes on this long after the last search or read
 CLIP_LASTS = 12                         # about as long as a clip takes, with the way in and out
 LONG_COMMAND = 45
@@ -823,6 +825,7 @@ class Buddy:
         self.last_clip, self.clip_kind, self.recent_clips = 0.0, {}, []    # clips played unprompted: when, by kind, which
         self.last_work_clip = 0.0                 # ...and when he last showed what Claude is doing (WORK_CLIPS)
         self.loop, self.loop_since, self.loop_until = None, 0.0, 0.0       # what he does while Claude works: see loop_locked
+        self.loop_shown = 0.0                     # when he was last at it
         self.last_random = None                   # the last of BUSY_LOOPS he did
         self.loops_known = True                   # False once the board says it has no such mood (older drawings)
         self.clip_days = {}                       # time-of-day clip -> the day it last played
@@ -962,6 +965,12 @@ class Buddy:
             s["stale"] = stale
             log.info("app %s -> %s", sid[:40], state)
         self.update()
+
+    def still_working(self, sid):
+        """The app watcher can see that this one really is still going, so don't give up on it."""
+        with self.lock:
+            s = self.sessions.get(sid)
+            if s and s.get("state") == "working": s["t"] = time.time()
 
     def forget(self, sid):
         with self.lock:
@@ -1189,8 +1198,15 @@ class Buddy:
         """What he does while Claude works: "team", "reading", or one of BUSY_LOOPS, changed now and then."""
         if not self.loops_known:
             return "working"
-        if self.loop and now <= self.resync_at:
-            return self.loop                        # a clip or gag is playing: he goes back to the same thing after it
+        if self.loop and self.sent_mood not in BUSY_MOODS:                  # he was doing something else: start the clock again
+            if now - self.loop_shown < LOOP_RESUME:
+                self.loop_since, self.loop_until = now, max(self.loop_until, now + LOOP_EVERY[0])
+            else:
+                self.loop = None
+        self.loop_shown = now
+        if self.loop and now <= self.resync_at:     # a clip or gag is playing: he goes back to the same thing after it
+            self.loop_since, self.loop_until = self.resync_at, max(self.loop_until, self.resync_at + LOOP_EVERY[0])
+            return self.loop
         if self.loop and now - self.loop_since < LOOP_LEAST:
             return self.loop
         busy = [s for s in self.sessions.values() if self._effective(s, now) == "working"]
@@ -1497,8 +1513,10 @@ class AppPages:
 
     The helper reports {"trusted", "copies": [{"account", "pages", "sidebar", "tabs", "labels"}, ...]},
     one entry per running copy of the app. (An older helper sent one copy's fields at the top level:
-    that's read as the personal copy.) A copy that stops being reported (quit) counts as empty."""
+    that's read as the personal copy.) A copy that stops being reported (quit) counts as empty.
+    The Windows helper adds "live": true while the app is updating its labels."""
 
+    UNNAMED = {"claude", "new chat", "new session", "new task", "untitled"}      # until a new chat gets its title
     APP_STALE = 3 * 60
     # Claude's own "Stop response" button. Not a bare "Stop": web pages open in the app (like the gag
     # sound review page, with its own Stop button for audio) would otherwise look like a chat responding.
@@ -1508,11 +1526,12 @@ class AppPages:
     USAGE_LABEL = re.compile(r"^usage:\s*(.+?):\s*(\d+(?:\.\d+)?)\s*%", re.I)
     TAB_NEEDS = re.compile(r"awaiting|needs you|needs your", re.I)
     TAB_WORK = re.compile(r"working|running|responding|thinking", re.I)
-    NEEDS_TEXT = re.compile(r"asking a question|awaiting (answer|approval|permission|response)|needs (approval|permission|an answer)|approval needed|waiting for (your )?(approval|answer|permission)", re.I)
+    NEEDS_TEXT = re.compile(r"asking a question|awaiting (answer|approval|permission|response)|needs (approval|permission|an answer|your (input|approval|answer|permission))|approval needed|waiting for (your )?(approval|answer|permission)", re.I)
 
     def __init__(self, buddy):
         self.buddy, self.trusted, self.seen = buddy, None, 0.0
         self.last, self.tabs, self.on_screen = {}, {}, {}   # per account: page states, mode tabs, names on screen
+        self.away = {}                                      # (account, name) -> when it left the screen, still working
 
     @property
     def visible(self):
@@ -1585,19 +1604,29 @@ class AppPages:
             states.setdefault(n, None)
             if self.NEEDS_TEXT.search(st): bump(n, "alert")
             elif self.WORK_STATUS.match(st): bump(n, "working")
+        now = time.time()
+        started = [n for n, state in states.items() if state and n not in last and (acct, n) not in self.away]
         for n, state in states.items():
             prev = last.get(n)
+            if now - self.away.pop((acct, n), 0) < self.APP_STALE:
+                prev = "away"                      # back on screen: still going, or it finished meanwhile
+            if state == prev == "working" and snap.get("live"):
+                self.buddy.still_working("app:" + prefix + n)
             if state != prev:
                 if state:
                     self.buddy.external("app:" + prefix + n, state, account=acct)
-                elif prev in ("working", "alert"):
+                elif started and n.lower() in self.UNNAMED:
+                    self.buddy.forget("app:" + prefix + n)         # it got its title: the work goes on under that
+                elif prev in ("working", "alert", "away"):
                     self.buddy.external("app:" + prefix + n, "done", account=acct)
                 last[n] = state
         for n in [x for x in last if x not in states]:    # no longer on screen or in the sidebar
             # A conversation that still needs you keeps its sidebar badge, so if it vanished
             # entirely it was answered elsewhere, closed or deleted: drop it. Work in progress
-            # we simply can't see any more gets a short grace period instead.
-            if last[n] == "working":
+            # we simply can't see any more gets a short grace period instead, unless it only got its
+            # title: then the same work carries on under the new name.
+            if last[n] == "working" and not started and n.lower() not in self.UNNAMED:
+                self.away[acct, n] = now
                 self.buddy.external("app:" + prefix + n, "working", stale=self.APP_STALE, account=acct)
             else:
                 self.buddy.forget("app:" + prefix + n)

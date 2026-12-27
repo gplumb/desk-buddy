@@ -2,7 +2,7 @@
 
 **Goal:** `python tools\install_hooks.py` connects Claude Code to Lump on Windows, in the terminal and in the desktop app's Code tab, and the bridge reads your usage limits itself. macOS behaviour stays the same.
 
-**Status:** built and running on Windows 11 with Claude Code 2.1.358. In a terminal session Lump works, waves at a permission prompt and celebrates, and Claude Code shows no errors with the bridge paused. The open desktop app picked up the hooks without a restart and reported a finished reply. The bridge reads both usage limits. Still to check: a permission prompt in the desktop app, and a run on a Mac.
+**Status:** built and running on Windows 11 with Claude Code 2.1.358. In a terminal session Lump works, jumps at a permission prompt and celebrates, and Claude Code shows no errors with the bridge paused. The open desktop app picked up the hooks without a restart and reported a finished reply. The bridge reads both usage limits. Still to check: a permission prompt in the desktop app, and a run on a Mac.
 
 ## What we tested
 
@@ -82,7 +82,7 @@ In the bridge:
 ### Alternatives
 
 - **Status line (`Statusline.ps1`):** a corrected version worked, but only in terminal sessions. It also takes about 0.4 s of PowerShell per update, and does nothing for people who already have a status line. The version planned before printed nothing, because `$input` is a reserved name in PowerShell.
-- **The desktop app's usage button:** it's readable, for example `Usage: Weekly · all models: 2%, Resets Sat 8:00 AM`, and the bridge already understands that wording. It only showed one limit and needs the window open. Phase 09 will pick it up as an extra.
+- **The desktop app's usage button:** it's readable, for example `Usage: Weekly · all models: 2%, Resets Sat 8:00 AM`, and the bridge already understands that wording. It only showed one limit and needs the window open. The phase 09 helper picks it up as an extra.
 
 ## Files to touch
 
@@ -110,7 +110,7 @@ Without Lump:
 With the bridge running:
 
 1. Run `python tools\install_hooks.py`. Check that a backup was made and existing settings are still there.
-2. In a terminal session, send a prompt. Lump works, then celebrates. Then test a permission prompt, which is Claude Code asking "Do you want to proceed?" before it runs a command or edits a file. Switch the session to manual mode, because auto mode answers most of these itself, and ask it to create a folder. Lump waves until you answer.
+2. In a terminal session, send a prompt. Lump works, then celebrates. Then test a permission prompt, which is Claude Code asking "Do you want to proceed?" before it runs a command or edits a file. Switch the session to manual mode, because auto mode answers most of these itself, and ask it to create a folder. Lump jumps until you answer.
 3. Check that `usage` in `http://127.0.0.1:47823/status` matches `/usage` in Claude Code, and that the check doesn't add a session or make Lump react.
 4. Repeat step 2 in the desktop app's Code tab, including the permission prompt. Sessions there have been starting in auto mode on this PC, so switch to manual first. The app shows the question its own way, and we haven't yet seen the event arrive from it.
 5. Run `Pause-Bridge.ps1` and send a prompt. Claude Code should show no errors. Then run `Resume-Bridge.ps1`.
@@ -118,7 +118,7 @@ With the bridge running:
 
 ## Still to check
 
-- A permission prompt in the desktop app (step 4). Other events from the open app do arrive.
+- A plain permission prompt in the desktop app (step 4). A question from Claude in the Code tab did send `PermissionRequest`, and Lump went to "needs you".
 - A PC without Git Bash. The hook doesn't use it, but we haven't tried one.
 - Claude Code installed through npm. The bridge only looks for `claude.exe`, so usage limits may be missing there.
 - Usage limits on a PC with only the desktop app. The app's copy of Claude Code answers here, but this PC is also signed in through the terminal.

@@ -73,7 +73,7 @@ What exists in `tools\win` today. Check this list against the folder before writ
 | `tools/platform_os.py` | The macOS and Windows differences, shared by the bridge, `wifi_setup.py` and `ota.py`. |
 | `tools/win/tests/` | `Test-Flash.ps1`, `Test-SetupWiFi.ps1` and `Test-ForceUpdate.ps1` don't touch Lump. `Test-Bridge.ps1` stops and restarts the installed bridge. |
 
-**Still to come, so don't document as working yet:** `Install-Prereqs.ps1` (01), `appwatch.py` (09).
+**Still to come, so don't document as working yet:** `Install-Prereqs.ps1` (01).
 
 ## `docs/install-windows.md` outline
 
@@ -118,7 +118,7 @@ To update the bridge after pulling changes: `tools\win\Install-Bridge.ps1`.
 
 ## What's different from macOS
 
-- **Chat and Cowork status** comes from a small helper that reads the Claude desktop app's labels (09). It needs no permission prompt, but it can't see the app when its window is closed to the tray.
+- **Chat and Cowork status** comes from a small helper that reads the Claude desktop app's labels (09). It needs no permission prompt, but it can't follow the app while its window is minimised or closed to the tray.
 - The **menu-bar / notch companion** (`Lump.app`) is macOS only.
 - Sounds play on the PC, because Lump has no speaker. `"enabled": false` in `sounds.json` mutes him.
 - `"volume"` in the same file changes how loud he is, straight away. After changing `"voice"`, run `Install-Bridge.ps1` again to remake his sounds.

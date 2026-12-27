@@ -101,14 +101,14 @@ The random mix covers everything else: editing, running commands and thinking. A
 - `reading` ends when Claude uses a different kind of tool, or after 30 s without another search or read.
 - Count agents from the start of the `Agent` tool to `SubagentStop`. Forget them when the session ends or goes quiet, in case a stop never arrives.
 - In the random mix, change every 30 to 60 s, and never play the same one twice running.
-- Don't change during a clip. After a clip, a tap or a permission prompt, carry on with the same loop until it's due to change.
+- Don't change during a clip. After a clip, a tap, a celebration or a permission prompt, carry on with the same loop for at least 15 s, and 30 s for a random one. If he was away for more than a minute, pick afresh.
 - After 10 minutes, tired typing (`longhaul`) takes typing's place in the mix, and all the others carry on. Otherwise long jobs would lose the variety.
 - Keep the names and times at the top of `buddy_bridge.py`, so another random loop only needs drawing and adding to the list.
 
 ### What we know
 
 - **Each loop is a mood to the display.** It allows 12 and has 10. Five more makes 15, so raise `MAX_MOODS` in the firmware. 20 leaves room for others.
-- **Few moves to draw.** Give all five `working` as their base. He then goes through `working` to reach anything else, so each needs only a move in and a move out. That's ten in all.
+- **Few moves to draw.** Give all five `working` as their base. At first he went through `working` to reach anything else, so each needed only a move in and a move out. In use that flashed the laptop on every change, so `lump.html` now also makes direct moves between them, and to and from the other moods, out of drawings he already has.
 - **Storage is no problem.** Today's loops take 8 to 32 KB each, and about 11 MB is free.
 - **Tap gags still work.** He uses the `working` version of a gag, but then stays in `working`, so the bridge has to send his loop again after a tap.
 - **The "working in the background" dots** only recognise `working` and `longhaul`. The firmware should check the mood's base instead, or the dots show during the new loops.
@@ -118,7 +118,7 @@ The random mix covers everything else: editing, running commands and thinking. A
 
 | File | Change |
 |---|---|
-| `design/lump.html` | The drawings, five loops, ten moves, and entries in `MOMENTS` and `BASE` |
+| `design/lump.html` | The drawings, five loops, their moves, and entries in `MOMENTS` and `BASE` |
 | `firmware/data/lump.bin` | Baked again |
 | `firmware/src/main.cpp` | `MAX_MOODS`, and the dots |
 | `tools/buddy_bridge.py` | The rules above, and going back to `working` if the display answers `err unknown mood` (older drawings) |

@@ -78,8 +78,8 @@ def play_sound(path, volume=1.0):
     return subprocess.Popen(["afplay", "-v", str(volume), path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def front_process():
-    """Windows only: the full path of the program whose window is in front, or ""."""
+def front_process(of_pid=None):
+    """Windows only: the full path of the program whose window is in front (or of this process), or ""."""
     import ctypes
     from ctypes import wintypes
     user, kernel = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")     # our own copies: argtypes don't leak
@@ -88,8 +88,9 @@ def front_process():
     kernel.OpenProcess.restype, kernel.OpenProcess.argtypes = wintypes.HANDLE, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
     kernel.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
     kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-    pid = wintypes.DWORD()
-    user.GetWindowThreadProcessId(user.GetForegroundWindow(), ctypes.byref(pid))
+    pid = wintypes.DWORD(of_pid or 0)
+    if not pid.value:
+        user.GetWindowThreadProcessId(user.GetForegroundWindow(), ctypes.byref(pid))
     handle = kernel.OpenProcess(0x1000, False, pid.value) if pid.value else None       # PROCESS_QUERY_LIMITED_INFORMATION
     if not handle:
         return ""
@@ -103,6 +104,30 @@ def front_process():
 def is_claude_app(path):
     """Is this program the Claude desktop app? (The Claude Code CLI is called claude.exe too.)"""
     return bool(re.search(r"\\(WindowsApps\\Claude_[^\\]*\\app|AnthropicClaude(\\[^\\]+)?)\\claude\.exe$", path, re.I))
+
+
+def claude_windows():
+    """Windows only: handles of the Claude desktop app's open windows. Not minimised ones or those closed to
+    the tray: the app stops updating them, so they would go on saying what they said when you put them away."""
+    import ctypes
+    from ctypes import wintypes
+    user, found, claude = ctypes.WinDLL("user32"), [], {}
+    each = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    user.EnumWindows.argtypes = [each, wintypes.LPARAM]
+    user.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    for f in (user.GetWindowTextLengthW, user.IsWindowVisible, user.IsIconic): f.argtypes = [wintypes.HWND]
+    def look(hwnd, _):
+        name, pid = ctypes.create_unicode_buffer(64), wintypes.DWORD()
+        if not user.IsWindowVisible(hwnd) or user.IsIconic(hwnd): return True
+        user.GetClassNameW(hwnd, name, 64)
+        if name.value == "Chrome_WidgetWin_1" and user.GetWindowTextLengthW(hwnd):      # Electron's own; the untitled ones are spares
+            user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if pid.value not in claude: claude[pid.value] = is_claude_app(front_process(pid.value))
+            if claude[pid.value]: found.append(hwnd)
+        return True
+    user.EnumWindows(each(look), 0)
+    return found
 
 
 def claude_cli():

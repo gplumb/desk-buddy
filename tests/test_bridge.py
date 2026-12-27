@@ -419,8 +419,26 @@ class BusyLoops(BridgeTest):
         self.wait(16); before = self.sent()
         self.b.event("loading"); self.tool("Agent"); self.wait(7)
         self.assertEqual(self.sent(), before)
-        self.wait(2)
+        self.wait(14)                                                       # 8 s for the clip, then the minimum
+        self.assertEqual(self.sent(), before)
+        self.wait(3)
         self.assertEqual(self.sent(), "team")
+
+    def test_back_from_a_celebration_he_stays_at_it(self):
+        for after in range(5, 65, 6):                                       # however far through the last one he was
+            self.wait(after); before = self.sent()
+            self.hook("UserPromptSubmit", "b"); self.hook("Stop", "b")
+            self.assertEqual(self.sent(), "done")
+            seen = []
+            for _ in range(int(bridge.CELEBRATE_SECS) + 14):
+                self.wait(1); self.b.sessions["a"]["t"] = self.clock(); seen.append(self.sent())
+            self.assertEqual(set(seen), {"done", before})
+
+    def test_a_new_job_later_does_not_start_with_an_old_reading(self):
+        self.wait(16); self.tool("Read"); self.assertEqual(self.sent(), "reading")
+        self.hook("Stop", "a"); self.wait(bridge.LOOP_RESUME + 5)
+        self.hook("UserPromptSubmit", "a")
+        self.assertIn(self.sent(), bridge.BUSY_LOOPS)
 
     def test_a_tap_puts_him_back(self):
         before = self.sent(); self.b.board_line("tap"); self.b.dev.sent.clear(); self.wait(9)
@@ -462,6 +480,56 @@ class AppWatcher(BridgeTest):
     def test_a_web_page_with_its_own_stop_button_is_not_a_chat(self):
         self.snap("Lump Gag Sounds", buttons=["Play all", "Stop"])
         self.assertEqual(self.mood(), "idle")
+
+    def report(self, *working, idle=(), live=True):
+        pages = {t + " - Claude": {"buttons": ["Stop response"] if t in working else [], "statuses": [], "markers": []} for t in (*working, *idle)}
+        self.b_pages.snapshot({"trusted": True, "copies": [{"account": "personal", "pages": pages, "live": live}] if pages else []})
+
+    def test_a_new_chat_getting_its_title_is_still_one_chat(self):
+        for title in ("New chat", "Lighthouse", "Lighthouse and haiku"):      # seen in the real app, mid-reply
+            self.report(title)
+            self.assertEqual(list(self.b.sessions), ["app:" + title])
+        self.report(idle=["Lighthouse and haiku"])
+        self.assertEqual(self.mood(), "done")
+
+    def test_no_celebration_when_a_new_chat_gets_its_title(self):
+        self.report("Claude")                                       # the app's outer page is always called that
+        self.report("Quiz", idle=["Claude"])
+        self.assertEqual((self.mood(), list(self.b.sessions)), ("working", ["app:Quiz"]))
+
+    def test_a_chat_that_finishes_before_it_has_a_title(self):
+        self.report("Claude"); self.report(idle=["Claude"])
+        self.assertEqual(self.mood(), "done")
+
+    def test_minimised_while_working_then_opened_again(self):
+        self.report("Plans"); self.report()                         # minimised: nothing to read
+        self.assertEqual(self.mood(), "working")
+        self.clock.advance(60); self.report(idle=["Plans"])         # finished meanwhile
+        self.assertEqual(self.mood(), "done")
+
+    def test_minimised_and_opened_again_while_still_working(self):
+        self.report("Plans"); self.report(); self.clock.advance(60); self.report("Plans")
+        self.assertIsNone(self.b.sessions["app:Plans"]["stale"])
+        self.clock.advance(bridge.AppPages.APP_STALE + 1)
+        self.assertEqual(self.mood(), "working")
+
+    def test_minimised_for_long_he_gives_up_quietly(self):
+        self.report("Plans"); self.report()
+        self.clock.advance(bridge.AppPages.APP_STALE + 1)
+        self.assertNotEqual(self.mood(), "working")
+        self.report(idle=["Plans"])
+        self.assertNotEqual(self.mood(), "done")
+
+    def test_a_long_job_keeps_him_working_only_while_the_labels_are_live(self):
+        self.report("Plans")
+        for _ in range(20): self.clock.advance(60); self.report("Plans")
+        self.assertEqual(self.mood(), "working")
+        for _ in range(9): self.clock.advance(60); self.report("Plans", live=False)
+        self.assertNotEqual(self.mood(), "working")
+
+    def test_needs_your_input(self):
+        self.b_pages.snapshot({"trusted": True, "pages": {"Plans - Claude": {"buttons": [], "statuses": [], "markers": ["Needs your input"]}}})
+        self.assertEqual(self.mood(), "alert")
 
 
 class Heartbeat(BridgeTest):
