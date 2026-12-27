@@ -13,11 +13,12 @@
 | **PlatformIO Core (CLI only)** | Firmware build/upload | `python -m pip install --user platformio` then make sure `%APPDATA%\Python\Python312\Scripts` is on PATH (or use `python -m platformio` everywhere) |
 | **WCH CH343SER driver** | USB-serial chip on the ESP32-S3-LCD-1.3-C. Windows has **no built-in driver** for CH343 (it has one for CH340, not CH343). | Download from `https://www.wch-ic.com/downloads/CH343SER_ZIP.html`, run `SETUP.EXE`, approve. Driver version ≥ 1.5 is known-good.<br><br>Run `tools\win\Check-Device.ps1` once installed.|
 | **FFmpeg** (optional) | Only if you want `tools/export_frames.py --gif` to produce GIFs | `winget install --id Gyan.FFmpeg -e` |
+| **Visual Studio C++ tools** (optional) | Only if you make clips or bake art (`export_frames.py`) | Visual Studio, or its free Build Tools, with "Desktop development with C++". See `10-clips-windows.md`. |
 | **Chromium browser for `--bake`** | Only if you'll bake art locally (`export_frames.py --bake`) | **Nothing to install - Microsoft Edge ships with Windows 11 and will be used automatically.** If you'd rather use Chrome, `winget install --id Google.Chrome -e` and `export_frames.py` will pick it up; Chrome takes precedence when both are present. |
 
 ## Explicitly NOT required (unlike macOS)
 
-- **Xcode / Xcode command-line tools** - only used on macOS for `swiftc` (`appwatch`, `lumpbar`) and `codesign`. `lumpbar` isn't being ported, and the Windows `appwatch` (09) is Python, so there's nothing to compile.
+- **Xcode / Xcode command-line tools** - only used on macOS for `swiftc` (`appwatch`, `lumpbar`) and `codesign`. `lumpbar` isn't being ported, and the Windows `appwatch` (09) is Python. Only making clips needs a compiler (see the table).
 - **Homebrew** - replaced by `winget`.
 - **`jq`** - replaced by PowerShell's `ConvertFrom-Json`.
 - **An IDE** - everything runs from `pwsh` or Git Bash.

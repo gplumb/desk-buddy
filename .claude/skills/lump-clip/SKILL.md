@@ -23,6 +23,8 @@ Expect a rough edge or two; say so, and offer to refine.
 python3 tools/export_frames.py --clip NAME && curl -s -X POST --data NAME 127.0.0.1:47823/play
 ```
 
+On Windows use `python` instead of `python3`; the rest is the same from Git Bash.
+
 **Careful** (a clip to keep). Write it, render the sheet, look at every page once against the
 checklist below, fix everything you see in one pass, then bake and play. One round catches most of
 what goes wrong; a second is worth it only if the first found something structural.

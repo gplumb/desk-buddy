@@ -23,8 +23,8 @@ The firmware itself is portable - PlatformIO + Arduino-ESP32 build identically o
 | **App in front and Code session on screen** (`Focus` in `buddy_bridge.py`) | `lsappinfo`, `ps`, `~/Library/Logs/Claude` | Windows API for the front window; the app's log and session files under `%LOCALAPPDATA%`. See `04-bridge-install-windows.md`. |
 | **Menu-bar / notch companion** (`lumpbar`) | SwiftUI `.app` built with `swiftc`, run from `~/Applications` | **Out of scope.** macOS-only feature. Windows users get the physical device only. |
 | **Shell scripts** (`flash.sh`, `install_bridge.sh`, `build.sh`, `export_stl.sh`) | Bash + `launchctl` + `codesign` + `/usr/bin/jq`, previously at `tools/` | Moved to `tools/mac/` (Python stays flat under `tools/`, OS-specific shells live in `tools/mac/` or `tools/win/`). Add PowerShell 7 (`.ps1`) siblings under `tools/win/` for Windows. |
-| **Status-line helper** (`statusline.sh`) | Bash + `jq` + `curl` | `.ps1` using `ConvertFrom-Json` and `Invoke-RestMethod` |
-| **Hook installer** (`install_hooks.py`) | Hardcodes a curl command: `curl -s -m 1 -o /dev/null … \|\| true` | Detect OS: on Windows emit `curl.exe` (Win10+ ships it) with `NUL` instead of `/dev/null` and a PowerShell `; exit 0` tail |
+| **Status-line helper** (`statusline.sh`) | Bash + `jq` + `curl` | Not needed. The bridge gets the usage limits from `claude -p "/usage"`. |
+| **Hook installer** (`install_hooks.py`) | Hardcodes a curl command: `curl -s -m 1 -o /dev/null … \|\| true` | Detect OS: on Windows start `cmd.exe` directly, which runs `curl.exe` (Win10+ ships it). See `05-hooks-and-statusline.md` |
 | **Time zone probe** (`wifi_setup.py`) | Reads `/etc/localtime` footer | `tzlocal` for the zone name, then the last line of that zone's `tzdata` file, which is the POSIX rule |
 | **SSID probe** (`wifi_setup.py`) | `ipconfig getsummary en0` (macOS-specific flag) | `netsh wlan show interfaces` parsed for `SSID`; blank if Wi-Fi is off or location access is denied |
 | **Runtime dir** | `~/.desk-buddy/` | `%LOCALAPPDATA%\desk-buddy\` (keep `~/.desk-buddy` as fallback for WSL / Git Bash users) |
@@ -64,9 +64,8 @@ The firmware itself is portable - PlatformIO + Arduino-ESP32 build identically o
 ### Hook command
 Rewrite `install_hooks.py` to detect the OS and emit:
 - **macOS/Linux:** current `curl … || true` string.
-- **Windows:** `curl.exe -s -m 1 -o NUL -H "Content-Type: application/json" --data-binary @- http://127.0.0.1:47823/hook & exit /b 0` (because Claude Code runs hook commands through `cmd.exe` on Windows).
+- **Windows:** `cmd.exe` started directly through the hook's `args`, running `curl.exe`. It doesn't depend on Git Bash or PowerShell, and stays quiet when the bridge is down. See `05-hooks-and-statusline.md`.
   - `curl.exe` ships with Windows 10 1803+; no install needed.
-  - If `curl.exe` is missing, fall back to `powershell -NoProfile -Command "try { Invoke-RestMethod … } catch {}"`.
 
 ## 5. Phases (what shipping order)
 
@@ -77,7 +76,8 @@ Rewrite `install_hooks.py` to detect the OS and emit:
 5. **Phase 4 - Claude Code hooks.** `install_hooks.py` cross-platform rewrite. Covered in `05-hooks-and-statusline.md`.
 6. **Phase 5 - audio.** Swap `afplay` with a cross-platform shim; bake volume into WAVs for Windows. Covered in `06-bridge-audio.md`.
 7. **Phase 6 - Chat and Cowork status.** A UI Automation version of `appwatch`. Covered in `09-appwatch-windows.md`.
-8. **Phase 7 - cleanup.** README split into `README.md` (shared) + `README-macOS.md` + `README-Windows.md`, or an OS matrix in one file. Covered in `08-readme-restructure.md`.
+8. **Phase 7 - clips and working loops** *(clips done, working loops next)*. Making clips on Windows, and showing what Claude is doing. Covered in `10-clips-windows.md`.
+9. **Phase 8 - cleanup.** README split into `README.md` (shared) + `README-macOS.md` + `README-Windows.md`, or an OS matrix in one file. Covered in `08-readme-restructure.md`.
 
 ## 6. Acceptance criteria (how we'll know v1 is done)
 
@@ -116,11 +116,12 @@ plan/
   02-flashing-windows.md          Flash.ps1 + paced_esptool on Windows COM ports
   03-wifi-provisioning-windows.md Setup-WiFi.ps1 + platform_os.py shared by wifi_setup.py and ota.py
   04-bridge-install-windows.md    %LOCALAPPDATA%, venv, Scheduled Task, pause/resume helpers
-  05-hooks-and-statusline.md      install_hooks.py OS-detect; Statusline.ps1 replacement for jq
+  05-hooks-and-statusline.md      install_hooks.py on Windows; usage limits through the CLI
   06-bridge-audio.md              afplay replacement; winsound; volume-baking strategy
   07-git-crlf.md                  .gitattributes + autocrlf stance for this repo
   08-readme-restructure.md        Splitting README; what moves where
   09-appwatch-windows.md          Chat and Cowork status through UI Automation; polling rates
+  10-clips-windows.md             Making clips on Windows; clips that show what Claude is doing
 ```
 
 Each of the per-phase documents is standalone: it opens with its goal, lists exact file-by-file changes, gives drop-in code snippets where possible, and ends with "how to test it."

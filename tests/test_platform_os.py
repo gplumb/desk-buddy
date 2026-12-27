@@ -33,6 +33,33 @@ def ran(stdout):
     return mock.patch.object(platform_os.subprocess, "run", return_value=types.SimpleNamespace(stdout=stdout))
 
 
+class ClaudeCli(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="deskbuddy-cli-")
+        self.addCleanup(tmp.cleanup)
+        self.tmp = tmp.name
+        for p in (mock.patch.object(platform_os, "LOCAL_APPDATA", self.tmp),
+                  mock.patch.object(platform_os.shutil, "which", return_value=None),
+                  mock.patch.object(platform_os.os.path, "expanduser", return_value=os.path.join(self.tmp, "home"))):
+            p.start(); self.addCleanup(p.stop)
+
+    def put(self, *path):
+        exe = os.path.join(self.tmp, *path, "claude.exe")
+        os.makedirs(os.path.dirname(exe))
+        open(exe, "w").close()
+        return exe
+
+    def test_none_installed(self):
+        self.assertEqual(platform_os.claude_cli(), "")
+
+    def test_newest_desktop_copy_then_your_own(self):
+        self.put("Claude-Data", "claude_x", "claude-code", "2.1.99", "aaa")
+        newest = self.put("Claude-Data", "claude_x", "claude-code", "2.1.358", "bbb")
+        self.assertEqual(platform_os.claude_cli(), newest)
+        own = self.put("home", ".local", "bin")
+        self.assertEqual(platform_os.claude_cli(), own)
+
+
 class RuntimeDir(unittest.TestCase):
     def test_override_wins_on_both(self):
         for windows in (True, False):

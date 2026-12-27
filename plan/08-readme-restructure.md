@@ -59,6 +59,7 @@ What exists in `tools\win` today. Check this list against the folder before writ
 | `Install-Bridge.ps1` | Install the bridge, or update it after pulling changes. Safe to run again, and doesn't need an administrator PowerShell. | `-Uninstall` |
 | `Pause-Bridge.ps1` | Stop the bridge until you resume it or next log on, for example to use the USB port yourself. | none |
 | `Resume-Bridge.ps1` | Start it again. | none |
+| `Open-Settings.ps1` | Open `config.json` (calendar, Slack and so on) in Notepad, creating it if needed. The bridge picks up changes without a restart. | none |
 
 `Flash.ps1` and `Setup-WiFi.ps1` pause the bridge themselves, so people don't need to do it first. With two boards plugged in, both stop and ask for `-Port`.
 
@@ -71,7 +72,7 @@ What exists in `tools\win` today. Check this list against the folder before writ
 | `tools/platform_os.py` | The macOS and Windows differences, shared by the bridge, `wifi_setup.py` and `ota.py`. |
 | `tools/win/tests/` | `Test-Flash.ps1`, `Test-SetupWiFi.ps1` and `Test-ForceUpdate.ps1` don't touch Lump. `Test-Bridge.ps1` stops and restarts the installed bridge. |
 
-**Still to come, so don't document as working yet:** `Install-Prereqs.ps1` (01), `Statusline.ps1` and Windows support in `install_hooks.py` (05), sounds (06), `appwatch.py` (09).
+**Still to come, so don't document as working yet:** `Install-Prereqs.ps1` (01), sounds (06), `appwatch.py` (09).
 
 ## `docs/install-windows.md` outline
 
@@ -103,8 +104,11 @@ tools\win\Setup-WiFi.ps1
 # 4. Install the bridge (starts at log-on)
 tools\win\Install-Bridge.ps1
 
-# 5. Connect Claude Code (Windows support comes with 05)
+# 5. Connect Claude Code, in the terminal and the desktop app's Code tab
 python tools\install_hooks.py
+
+# 6. Optional: his extra animations (needs Visual Studio's C++ tools)
+python tools\export_frames.py --clip all
 ```
 
 After that, he can run from any USB charger. To update him: `python tools\ota.py`.
@@ -124,6 +128,8 @@ To update the bridge after pulling changes: `tools\win\Install-Bridge.ps1`.
 - **"More than one board could be Lump."** Unplug the others, or add `-Port COM3` with his port.
 - **"Doesn't answer like Lump" during Wi-Fi setup.** It's the wrong port, or he hasn't been flashed yet. Your password wasn't sent.
 - **Lump isn't reacting.** Open `http://127.0.0.1:47823/status`: `device` should be true, and `link` says `usb` or `wifi`. If the page doesn't open, run `Resume-Bridge.ps1`.
+- **His colour doesn't follow your usage limits.** In `/status`, `usage_watch` should say `ok`; otherwise it says what went wrong.
+- **He never plays clips.** They need Wi-Fi and the files made in step 6. `bridge.log` says why if one can't be sent.
 - **"Windows won't let this session change the scheduled task."** Run `Install-Bridge.ps1` once from an administrator PowerShell.
 - **Flash fails mid-way with checksum errors.** Try `Flash.ps1 -Pacing`, which sends the data in small, spaced-out chunks.
 - **`lump.local` doesn't resolve.** Some networks block mDNS. `Setup-WiFi.ps1` offers to save his IP address instead. For a one-off, use `ForceUpdate.ps1 -Address` or `ota.py --host`.

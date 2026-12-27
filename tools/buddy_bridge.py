@@ -15,6 +15,8 @@ how many sessions are working / waiting on you / finished but not looked at yet.
 It also sends one-off events: "oops" when a tool call fails, and "hello" the first
 time you start a session after a long break. The board itself handles escalation
 (alert -> waiting after 45 s, working -> longhaul after 10 min) and idle fidgets.
+While Claude works, clips show what it's doing: looking things up, editing, starting an agent
+(WORK_CLIPS), and how tests, builds and pushes went (CLIP_COMMANDS).
 
 Chat and Cowork have no hooks, so a small helper (tools/appwatch, its own login
 item) reads the Claude app's accessibility tree and posts page states to /app.
@@ -79,7 +81,10 @@ GAGS = ("shock", "moto", "wolf", "accordion", "anvil", "disco", "banana", "ballo
 ANIMATIONS = {"tap": "tap", **{g: f"tap_{g}" for g in GAGS}, "startle": "tap_startle_night", "prep": "tap_prep",
               **{e: e for e in ("fidget_toss", "fidget_twitch", "fidget_bubble", "oops", "hello")}}
 # Usage gauge: his colour warms from Tangerine to red as the busier of your 5-hour / weekly
-# Claude limits fills up (fed by the Claude Code status line, see tools/mac/statusline.sh).
+# Claude limits fills up. On macOS the Claude Code status line feeds it (tools/mac/statusline.sh); on
+# Windows the bridge asks Claude Code (class UsageWatch): every USAGE_EVERY while Claude is in use (an
+# event in the last USAGE_BUSY), otherwise every USAGE_EVERY_IDLE, so he cools down after a limit resets.
+USAGE_EVERY, USAGE_EVERY_IDLE, USAGE_BUSY = 5 * 60, 30 * 60, 10 * 60
 USAGE_STOPS = [(0.0, "FF7A45"), (0.5, "FF7A45"), (0.8, "FF4B2B"), (0.97, "C8102E"), (1.0, "8F7C78")]
 # Meetings (read from ~/.desk-buddy/meetings.json, written by a calendar source): colour slides
 # to MEETING_COLOUR over the 10 minutes before a meeting, he plays "meeting time" when it starts,
@@ -127,7 +132,25 @@ CLIPS_DIR = os.path.join(HOME, "clips")           # extra animations sent to him
 CLIP_GAP = 120
 IDLE_EVERY = (50, 70)
 FIDGETS = ["fidget_toss", "fidget_twitch", "fidget_bubble"]
-CLIP_EVERY = {"done": 10 * 60, "waiting": 3 * 60, "limit": 60 * 60}    # least time between two of a kind
+CLIP_EVERY = {"done": 10 * 60, "waiting": 3 * 60, "limit": 60 * 60,    # least time between two of a kind
+              "search": 4 * 60, "edit": 4 * 60, "agent": 2 * 60, "agent_done": 2 * 60, "plan": 10 * 60, "long": 5 * 60}
+# What Claude is doing right now, only shown while he's working. These come a bit more often than the rest
+# (WORK_GAP), and never hold back a clip that says how something went (tests, a push, finished).
+WORK_CLIPS = {
+    "search": ["magnifying_glass", "telescope", "treasure_chest"],     # looked something up
+    "edit": ["typewriter", "wrench", "unfinished", "eraser"],          # changed a file
+    "agent": ["clone", "mitosis", "dough"],                            # started an agent
+    "agent_done": ["high_five", "boomerang"],                          # an agent came back
+    "plan": ["lightbulb_idea", "big_brain", "constellation"],          # planning
+    "long": ["loading", "metronome", "slow_motion"],                   # a command that has run for LONG_COMMAND
+}
+WORK_GAP = 60
+CLIP_LASTS = 12                         # about as long as a clip takes, with the way in and out
+LONG_COMMAND = 45
+WORK_TOOLS = {**dict.fromkeys(("Read", "Grep", "Glob", "LSP", "WebSearch", "WebFetch"), "search"),
+              **dict.fromkeys(("Edit", "MultiEdit", "Write", "NotebookEdit"), "edit")}
+AGENT_TOOLS, SHELL_TOOLS = ("Agent", "Task"), ("Bash", "PowerShell")
+LOOKING = re.compile(r"\s*(cd\s+[^;&|]+(&&|;)\s*)?(grep|rg|find|ls|cat|head|tail|sed -n|git (log|grep|blame)|Get-Content|Get-ChildItem|Select-String)\b", re.I)
 CLIP_COMMANDS = [                       # a Bash command Claude ran: (pattern, clip if it worked, clip if it failed)
     (r"\b(pytest|unittest|jest|vitest|mocha|rspec|phpunit|go test|cargo test|swift test|ctest|(npm|pnpm|yarn|bun)( run)? test|make (test|check))\b", "tests_pass", "tests_fail"),
     (r"\bgit push\b", "git_push", None),
@@ -189,6 +212,23 @@ def command_clip(cmd, worked, payload):
         if re.search(pattern, cmd):
             name = good if worked else bad
             return None if name == "merge_conflict" and "conflict" not in json.dumps(payload).lower() else name
+    return None
+
+
+def work_kind(ev, p):
+    """Which of WORK_CLIPS goes with this hook event, if any. Mostly told once a tool has finished: a clip
+    is never cut short, so one that started first would hold up a permission prompt for that same tool."""
+    tool = p.get("tool_name")
+    if ev == "PreToolUse":
+        return "agent" if tool in AGENT_TOOLS else "plan" if tool == "EnterPlanMode" else None
+    if ev == "UserPromptSubmit":
+        return "plan" if p.get("permission_mode") == "plan" else None
+    if ev == "SubagentStop":
+        return "agent_done" if p.get("agent_type") else None         # Claude Code's own helpers have no type
+    if ev == "PostToolUse":
+        if tool in SHELL_TOOLS:
+            return "search" if LOOKING.match((p.get("tool_input") or {}).get("command") or "") else None
+        return WORK_TOOLS.get(tool)
     return None
 
 
@@ -728,7 +768,7 @@ class Buddy:
         self.sent_mood = None
         self.sent_overlay = None
         self.celebrate_until = 0.0
-        self.usage = {}                # from the status line: five_hour / seven_day pct + resets
+        self.usage = {}                # five_hour / seven_day: pct + resets (see set_usage)
         self.sent_colour = None
         self.sent_prep = None          # meeting countdown flag last sent (p 0 / p 1)
         self.meeting_alerted = set()   # meeting start times we've already announced
@@ -749,6 +789,7 @@ class Buddy:
         self.last_plane = 0.0
         self.clips_sent = {}                      # clip name -> file time of the copy the board has
         self.last_clip, self.clip_kind, self.recent_clips = 0.0, {}, []    # clips played unprompted: when, by kind, which
+        self.last_work_clip = 0.0                 # ...and when he last showed what Claude is doing (WORK_CLIPS)
         self.clip_days = {}                       # time-of-day clip -> the day it last played
         self.meeting_clipped = set()              # meeting starts he's already done a clip for
         self.taps_loaded = 0.0
@@ -844,6 +885,10 @@ class Buddy:
                 self.sessions.pop(sid, None)
             if state:
                 self._set(s, state, now)
+            if ev == "PreToolUse" and p.get("tool_name") in SHELL_TOOLS:
+                s["command"] = True                 # running until the next event: see clip_tick
+            elif ev != "SubagentStop":
+                s.pop("command", None)
             if event == "oops":
                 # a failure never interrupts "needs you": only show it while he's working
                 if self.base_locked(now) == "working":
@@ -852,11 +897,14 @@ class Buddy:
                     event = None
             log.info("hook %s %s%s -> %s", ev, sid[:8], "" if s.get("account", PERSONAL) == PERSONAL else " (%s)" % s["account"], state or "-")
         clip = None
-        if ev in ("PostToolUse", "PostToolUseFailure") and p.get("tool_name") in ("Bash", "PowerShell"):
+        if ev in ("PostToolUse", "PostToolUseFailure") and p.get("tool_name") in SHELL_TOOLS:
             name = command_clip((p.get("tool_input") or {}).get("command") or "", ev == "PostToolUse", p)
             clip = name and self.auto_clip("command", [name])
         elif ev == "Stop":
             clip = self.auto_clip("done", CLIP_SETS["done"])
+        kind = None if clip or event else work_kind(ev, p)
+        if kind:
+            self.auto_clip(kind, WORK_CLIPS[kind])
         if event and not (clip and event == "oops"):    # a clip about the failure stands in for the plain "oops"
             self.event(event)
             self.sound({"hello": "hello", "oops": "uh_oh"}[event])
@@ -1100,6 +1148,9 @@ class Buddy:
         with self.lock:
             now = time.time()
             m, c = self.mood_locked(now), self.counts_locked(now)
+            # the board gets here on its own after 10 minutes of the working loop, but every clip starts that count again
+            if m == "working" and self.working_since and now - self.working_since >= LONG_JOB_AFTER:
+                m = "longhaul"
         if force or m != self.sent_mood:
             if m == "night" and self.sent_mood not in (None, "night"):
                 night = time.strftime("%Y-%m-%d", time.localtime(now - NIGHT_END * 3600))
@@ -1149,7 +1200,7 @@ class Buddy:
         return base
 
     def set_usage(self, rl, source="statusline", account=PERSONAL):
-        """Usage readings from the Claude Code status line, or the Claude app's usage ring. Each account
+        """Usage readings from the Claude Code status line, its /usage command, or the Claude app's usage ring. Each account
         has its own limits (keys "five_hour", "work:five_hour", ...); the colour follows the busiest."""
         changed = False
         with self.lock:
@@ -1237,24 +1288,41 @@ class Buddy:
             return None
         with self.lock:
             mood = self.mood_locked(now)
-            if (now - self.last_clip < CLIP_GAP or now - self.clip_kind.get(kind, 0) < CLIP_EVERY.get(kind, 0)
-                    or mood in ("night", "meeting") or (mood == "alert" and kind != "waiting")):
+            work = kind in WORK_CLIPS
+            if (now - self.last_clip < (WORK_GAP if work else CLIP_GAP) or now - self.last_work_clip < (WORK_GAP if work else CLIP_LASTS)
+                    or now - self.clip_kind.get(kind, 0) < CLIP_EVERY.get(kind, 0)
+                    or mood in ("night", "meeting") or (mood == "alert" and kind != "waiting") or (work and mood != "working")):
                 return None
-            name = random.choice([n for n in have if n not in self.recent_clips] or have)
-            self.last_clip = self.clip_kind[kind] = now
+            fresh = [n for n in have if n not in self.recent_clips]
+            name = random.choice(fresh) if fresh else max(have, key=self.recent_clips[::-1].index)     # or the one from longest ago
+            self.clip_kind[kind] = now
+            if work: self.last_work_clip = now
+            else: self.last_clip = now
             self.recent_clips = (self.recent_clips + [name])[-20:]
         log.info("clip (%s): %s", kind, name)
-        threading.Thread(target=self.play, args=(name,), daemon=True).start()    # sending it can take a second or two
+        threading.Thread(target=self.play_auto, args=(kind, name), daemon=True).start()    # sending it can take a second or two
         return name
+
+    def play_auto(self, kind, name):
+        """Send and play a clip auto_clip chose, unless Claude has asked for you while it was being sent."""
+        if not self.send_clip(name):
+            return
+        with self.lock:
+            asked = kind != "waiting" and self.mood_locked(time.time()) == "alert"
+        if asked: log.info("clip %s dropped: something needs you", name)
+        else: self.play(name)
 
     def clip_tick(self, now):
         """Clips that come from time passing: you've kept him waiting, the time of day, a meeting coming."""
         with self.lock:
             waiting = any(s["state"] == "alert" and now - s["t"] >= 60 and self._effective(s, now) == "alert" for s in self.sessions.values())
             around = now - self.last_active < 30 * 60
+            slow = [s for s in self.sessions.values() if s.get("command") and now - s["t"] >= LONG_COMMAND and self._effective(s, now) == "working"]
         if waiting:
             self.auto_clip("waiting", CLIP_SETS["waiting"])
             return
+        if slow and self.auto_clip("long", WORK_CLIPS["long"]):
+            for s in slow: s.pop("command", None)              # once for each command
         for m in self.meetings():
             start = m.get("start")
             if start and 0 < start - now < MEETING_LEAD and start not in self.meeting_clipped:
@@ -1341,7 +1409,7 @@ class Buddy:
             now = time.time()
             app = getattr(self, "app", None)
             return {"mood": self.mood_locked(now), "sent": self.sent_mood, "counts": self.counts_locked(now), "device": self.dev.connected, "link": getattr(self.dev, "link", None),
-                    "colour": self.colour(now), "usage": self.usage,
+                    "colour": self.colour(now), "usage": self.usage, "usage_watch": getattr(getattr(self, "usage_watch", None), "status", None),
                     "sound": bool(self.sounds.settings().get("enabled")),
                     "next_meeting": self.next_meeting(now),
                     "focus": {"claude_in_front": self.focus.front, "account": getattr(self.focus, "account", None), "code_session": (self.focus.code_session or "")[:8],
@@ -1469,6 +1537,65 @@ class AppPages:
             else:
                 self.buddy.forget("app:" + prefix + n)
             del last[n]
+
+
+class UsageWatch:
+    """Your usage limits on Windows, from Claude Code's own "/usage" command. It takes about a second, makes
+    no model call and costs nothing. Hooks are off for it, or he'd think you had started a new session.
+    The answer is text meant for people, so if the wording changes he keeps his last reading."""
+
+    ARGS = ["-p", "/usage", "--output-format", "json", "--no-session-persistence", "--strict-mcp-config",
+            "--settings", '{"disableAllHooks":true}']
+    LINE = re.compile(r"^Current (session|week \(all models\)): (\d+(?:\.\d+)?)% used", re.M)
+    LOOK_EVERY, TIMEOUT = 10, 20
+
+    def __init__(self, buddy, start=True):
+        self.buddy, self.checked, self.status = buddy, None, "not checked yet"
+        if start:
+            threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        while True:
+            now = time.time()
+            if self.due(now):
+                self.checked = now
+                self.check()
+            time.sleep(self.LOOK_EVERY)
+
+    def due(self, now):
+        every = USAGE_EVERY if now - self.buddy.last_event < USAGE_BUSY else USAGE_EVERY_IDLE
+        return self.checked is None or not 0 <= now - self.checked < every      # (or the clock was put back)
+
+    def check(self):
+        try:
+            limits = self.read(self.ask())
+            self.buddy.set_usage(limits, source="cli")
+            self._say("ok")
+        except subprocess.TimeoutExpired:
+            self._say("Claude Code took too long to answer")
+        except Exception as e:                      # never kill the loop
+            self._say(str(e) or type(e).__name__)
+
+    def _say(self, status):
+        if status != self.status:                   # once, not every five minutes
+            log.info("usage check: %s", status)
+        self.status = status
+
+    def ask(self):
+        exe = platform_os.claude_cli()
+        if not exe:
+            raise RuntimeError("can't find claude.exe")
+        r = subprocess.run([exe, *self.ARGS], stdin=subprocess.DEVNULL, capture_output=True, timeout=self.TIMEOUT,
+                           cwd=HOME, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        try: return json.loads(r.stdout.decode("utf-8", "replace"))["result"]
+        except (ValueError, KeyError, TypeError): raise RuntimeError("no usable answer from Claude Code (exit code %d)" % r.returncode)
+
+    def read(self, text):
+        found = {"five_hour" if name == "session" else "seven_day": {"used_percentage": float(pct)}
+                 for name, pct in self.LINE.findall(text or "")}
+        if not found:
+            raise RuntimeError("no limits in Claude Code's answer (not on a subscription, or the wording changed)")
+        return found
 
 
 class SlackError(Exception):
@@ -1734,5 +1861,7 @@ if __name__ == "__main__":
     buddy.app = AppPages(buddy)
     buddy.calendar = Calendar()
     buddy.slack = SlackWatch(buddy)
+    if platform_os.IS_WIN:
+        buddy.usage_watch = UsageWatch(buddy)
     log.info("desk-buddy bridge listening on 127.0.0.1:%d", HTTP_PORT)
     server.serve_forever()

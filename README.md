@@ -76,7 +76,7 @@ python3 tools/export_frames.py --clip all
 curl -X POST --data coffee 127.0.0.1:47823/play
 ```
 
-GIF export needs ffmpeg. Clips need Wi-Fi and an awake Mac. The display can keep up to 32 clips in memory until it restarts. The bridge can also play clips automatically when Claude finishes, runs tests, needs an answer, or sits idle.
+GIF export needs ffmpeg. Clips need Wi-Fi and an awake Mac. The display can keep up to 32 clips in memory until it restarts. The bridge can also play clips automatically when Claude finishes, runs tests, searches, edits files, starts an agent, needs an answer, or sits idle.
 
 ## How the drawing works
 

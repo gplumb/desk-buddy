@@ -228,6 +228,114 @@ class PlayOnRequest(BridgeTest):
             self.assertEqual(bridge.ANIMATIONS[g], f"tap_{g}")
 
 
+class RunNow:
+    """Stands in for threading.Thread: runs straight away."""
+    def __init__(self, target, args=(), daemon=None): self.target, self.args = target, args
+    def start(self): self.target(*self.args)
+
+
+class WorkClips(BridgeTest):
+    """Clips that show what Claude is doing."""
+    def setUp(self):
+        super().setUp()
+        every = [n for names in (*bridge.WORK_CLIPS.values(), *bridge.CLIP_SETS.values()) for n in names] + ["tests_pass"]
+        for p in (mock.patch.object(bridge, "clip_names", lambda: every), mock.patch.object(bridge.threading, "Thread", RunNow),
+                  mock.patch.object(bridge.Buddy, "send_clip", self.sending)):
+            p.start(); self.addCleanup(p.stop)
+        self.while_sending = None
+        self.hook("UserPromptSubmit", "a")
+
+    def sending(self, name, tap=False):
+        if self.while_sending: self.while_sending()
+        return True
+
+    def played(self):
+        """The kinds of clip played since last asked."""
+        kinds = {n: k for k, names in bridge.WORK_CLIPS.items() for n in names}
+        names = [c[2:] for c in self.b.dev.sent if c.startswith("e ")]
+        self.b.dev.sent.clear()
+        return [kinds.get(n, n) for n in names]
+
+    def tool(self, name, ev="PostToolUse", **extra):
+        self.hook(ev, "a", tool_name=name, **extra)
+
+    def test_every_clip_named_has_a_script(self):
+        clips = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "design", "clips")
+        for names in bridge.WORK_CLIPS.values():
+            for n in names: self.assertTrue(os.path.exists(os.path.join(clips, n + ".js")), n)
+
+    def test_each_kind_of_work_has_its_clips(self):
+        for tool, ev, extra, kind in (("Read", "PostToolUse", {}, "search"), ("Edit", "PostToolUse", {}, "edit"), ("Agent", "PreToolUse", {}, "agent"),
+                                      ("EnterPlanMode", "PreToolUse", {}, "plan"),
+                                      ("Bash", "PostToolUse", {"tool_input": {"command": "cd /x && grep -n foo bar"}}, "search")):
+            self.clock.advance(5 * 60); self.hook("UserPromptSubmit", "a")
+            self.tool(tool, ev, **extra)
+            self.assertEqual(self.played(), [kind], tool)
+        self.clock.advance(5 * 60); self.hook("UserPromptSubmit", "a")
+        self.hook("SubagentStop", "a", agent_type="Explore")
+        self.assertEqual(self.played(), ["agent_done"])
+
+    def test_edits_wait_until_they_are_done_so_a_permission_prompt_is_not_held_up(self):
+        self.tool("Edit", "PreToolUse")
+        self.assertEqual(self.played(), [])
+
+    def test_claude_codes_own_helpers_are_not_agents(self):
+        self.hook("SubagentStop", "a", agent_type="")
+        self.assertEqual(self.played(), [])
+
+    def test_prompt_in_plan_mode(self):
+        self.hook("UserPromptSubmit", "a", permission_mode="plan")
+        self.assertEqual(self.played(), ["plan"])
+
+    def test_not_too_often(self):
+        self.tool("Read"); self.assertEqual(self.played(), ["search"])
+        self.clock.advance(30); self.tool("Edit"); self.assertEqual(self.played(), [])        # any two: a minute apart
+        self.clock.advance(40); self.tool("Edit"); self.assertEqual(self.played(), ["edit"])
+        self.clock.advance(70); self.tool("Read"); self.assertEqual(self.played(), [])        # the same kind: four minutes
+
+    def test_never_the_same_one_twice_running(self):
+        last = None
+        for _ in range(12):
+            self.clock.advance(4 * 60 + 1); self.hook("UserPromptSubmit", "a"); self.tool("Edit")
+            name = [c for c in self.b.dev.sent if c.startswith("e ")][-1]
+            self.assertNotEqual(name, last); last = name
+
+    def test_does_not_hold_back_how_the_tests_went(self):
+        self.tool("Read"); self.played()
+        self.clock.advance(20)
+        self.tool("Bash", tool_input={"command": "pytest"})
+        self.assertEqual(self.played(), ["tests_pass"])
+
+    def test_dropped_if_claude_asks_for_you_meanwhile(self):
+        self.while_sending = lambda: self.hook("PermissionRequest", "a", tool_name="Bash")
+        self.tool("Read")
+        self.assertEqual(self.played(), [])
+
+    def test_only_while_working(self):
+        self.hook("PermissionRequest", "b", tool_name="Bash")
+        self.tool("Read")
+        self.assertEqual(self.played(), [])
+
+    def test_a_long_command_gets_one(self):
+        self.tool("Bash", "PreToolUse", tool_input={"command": "make"})
+        self.clock.advance(30); self.b.clip_tick(self.clock()); self.assertEqual(self.played(), [])
+        self.clock.advance(20); self.b.clip_tick(self.clock()); self.assertEqual(self.played(), ["long"])
+        self.clock.advance(400); self.b.clip_tick(self.clock()); self.assertEqual(self.played(), [])
+
+    def test_no_long_command_clip_once_it_has_finished(self):
+        self.tool("Bash", "PreToolUse"); self.tool("Bash")
+        self.clock.advance(60); self.b.clip_tick(self.clock())
+        self.assertEqual(self.played(), [])
+
+    def test_still_looks_tired_after_ten_minutes(self):
+        for _ in range(11):
+            self.b.sound_tick(self.clock()); self.clock.advance(60); self.tool("Read")
+        self.b.update()
+        self.assertEqual(self.b.sent_mood, "longhaul")
+        self.hook("PermissionRequest", "a", tool_name="Bash")
+        self.assertEqual(self.b.sent_mood, "alert")
+
+
 class AppWatcher(BridgeTest):
     """Chat/Cowork state read from the Claude app's screen."""
     def snap(self, title, buttons=(), statuses=()):
@@ -711,6 +819,65 @@ class TwoAccounts(BridgeTest):
         c = self.copy("work"); c["labels"] = ["Usage: Weekly · all models: 64%, Resets Mon 8:00 AM"]
         self.pages.snapshot({"trusted": True, "copies": [c]})
         self.assertEqual(self.b.usage["work:seven_day"]["pct"], 64)
+
+
+USAGE_TEXT = """You are currently using your subscription to power your Claude Code usage
+
+Current session: 12.5% used \u00b7 18m of 5h \u00b7 resets Dec 27, 3:10pm (Europe/London)
+Current week (all models): 64% used \u00b7 day 2 of 7 \u00b7 resets Jan 2, 2027, 8am (Europe/London)
+Current week (Fable): 90% used \u00b7 resets Jan 2, 2027, 8am (Europe/London)
+
+Last 24h \u00b7 430 requests \u00b7 27 sessions
+  54%  Start fresh when you switch tasks
+"""
+
+
+class UsageFromTheCLI(BridgeTest):
+    def setUp(self):
+        super().setUp()
+        self.w = bridge.UsageWatch(self.b, start=False)
+
+    def answers(self, stdout=b"", **kw):
+        p = mock.patch.object(bridge.subprocess, "run", return_value=mock.Mock(stdout=stdout, returncode=1), **kw)
+        q = mock.patch.object(bridge.platform_os, "claude_cli", return_value="claude.exe")
+        q.start(); self.addCleanup(q.stop)
+        run = p.start(); self.addCleanup(p.stop)
+        return run
+
+    def test_reads_both_limits_and_not_the_per_model_one(self):
+        run = self.answers(json.dumps({"result": USAGE_TEXT}, ensure_ascii=False).encode())
+        self.w.check()
+        self.assertEqual({k: v["pct"] for k, v in self.b.usage.items()}, {"five_hour": 12.5, "seven_day": 64})
+        self.assertEqual(self.w.status, "ok")
+        self.assertIn('{"disableAllHooks":true}', run.call_args[0][0])      # or he'd see a new session each time
+
+    def test_a_problem_keeps_the_last_reading_and_is_logged_once(self):
+        self.b.set_usage({"five_hour": {"used_percentage": 30}}, source="cli")
+        for bad in (b"", b"not json", b"[]", b'{"result": null}', b'{"result": "Usage: plenty left"}'):
+            self.answers(bad)
+            with self.assertLogs(bridge.log, "INFO") as logged:
+                self.w.status = "ok"
+                self.w.check(); self.w.check()
+            self.assertEqual(len(logged.output), 1, bad)
+            self.assertEqual(self.b.usage["five_hour"]["pct"], 30)
+
+    def test_a_timeout_or_no_claude_is_not_fatal(self):
+        self.answers(side_effect=bridge.subprocess.TimeoutExpired("claude", 20))
+        self.w.check()
+        self.assertIn("too long", self.w.status)
+        with mock.patch.object(bridge.platform_os, "claude_cli", return_value=""):
+            self.w.check()
+        self.assertIn("can't find", self.w.status)
+
+    def test_checks_more_often_while_claude_is_in_use(self):
+        self.assertTrue(self.w.due(NOON))                      # first time
+        self.w.checked = NOON
+        self.assertFalse(self.w.due(NOON + bridge.USAGE_EVERY + 1))
+        self.assertTrue(self.w.due(NOON + bridge.USAGE_EVERY_IDLE))
+        self.b.last_event = NOON + bridge.USAGE_EVERY
+        self.assertFalse(self.w.due(NOON + bridge.USAGE_EVERY - 1))
+        self.assertTrue(self.w.due(NOON + bridge.USAGE_EVERY + 1))
+        self.assertTrue(self.w.due(NOON - 3600))               # the clock was put back
 
 
 class FocusAcrossAccounts(unittest.TestCase):

@@ -1,114 +1,125 @@
-# 05 - Claude Code hooks and status line on Windows
+# 05 - Claude Code hooks and usage limits on Windows
 
-**Goal:**
-- `tools/install_hooks.py` installs hook commands that work when Claude Code runs them on Windows.
-- `tools/mac/statusline.sh` (bash + jq) gets a sibling `tools/win/Statusline.ps1`.
+**Goal:** `python tools\install_hooks.py` connects Claude Code to Lump on Windows, in the terminal and in the desktop app's Code tab, and the bridge reads your usage limits itself. macOS behaviour stays the same.
 
-## Problem 1: hook command is a bash one-liner
+**Status:** built and running on Windows 11 with Claude Code 2.1.358. In a terminal session Lump works, waves at a permission prompt and celebrates, and Claude Code shows no errors with the bridge paused. The open desktop app picked up the hooks without a restart and reported a finished reply. The bridge reads both usage limits. Still to check: a permission prompt in the desktop app, and a run on a Mac.
 
-`install_hooks.py` embeds:
+## What we tested
 
-```
-HOOK_CMD = ("curl -s -m 1 -o /dev/null -H 'Content-Type: application/json' "
-            "--data-binary @- http://127.0.0.1:47823/hook || true")
-```
+| Question | Result |
+|---|---|
+| Which shell runs hooks? | Git Bash if it's installed, otherwise PowerShell (from the docs). Never `cmd.exe`, which this plan used to assume. |
+| The `cmd.exe` command planned before | **Harmful.** Git Bash reads `& exit /b 0` differently: the event arrives empty, the hook exits with 2, and Claude Code blocks the prompt. |
+| The macOS command, unchanged | Works in Git Bash, and stays quiet when the bridge is down. |
+| `curl.exe` started directly, no shell | Works, but shows "hook failed" when the bridge is down. |
+| Claude Code's built-in `http` hooks | Not supported for `SessionStart`, can't be async, and show errors when the bridge is down. |
+| `cmd.exe` started directly, no shell | **Chosen.** All events arrive, accents and emoji included, and nothing is shown when the bridge is down. |
+| Does `cmd.exe` flash a window? | No. None appeared with the desktop app's copy of Claude Code running without a console. |
+| Permission prompts | `PermissionRequest` arrives, then `Notification` (`permission_prompt`). |
+| Sessions already open | Pick up new hooks without a restart. |
+| Real bridge | Followed a test session from working to done to idle. |
+| Settings file | `%USERPROFILE%\.claude\settings.json`, so the current `~/.claude` default is right. |
 
-Claude Code on Windows runs hooks through `cmd.exe`. On `cmd.exe`:
-- `/dev/null` is invalid; must be `NUL`.
-- `||` works but there's no POSIX `true`; use `& exit /b 0`.
-- Single-quoted `'Content-Type: application/json'` is treated literally by `cmd.exe` (no quoting). Use double quotes, escaped where needed.
-- `curl` exists as `curl.exe` on Win10 1803+.
+### The desktop app
 
-Windows command:
+- **Code tab:** uses the same settings file, according to the docs. Past desktop sessions on this PC ran hooks from user-level plugins, and the app's own copy of Claude Code delivered every event with the chosen hook.
+- **Usage limits:** the status line didn't run in a desktop-style session, so the bridge asks the CLI instead (see "Usage limits").
+- **Chat and Cowork:** not covered by these hooks. That's phase 09.
 
-```
-curl.exe -s -m 1 -o NUL -H "Content-Type: application/json" --data-binary @- http://127.0.0.1:47823/hook & exit /b 0
-```
+## The hook
 
-## Fix: OS-detect inside `install_hooks.py`
-
-```python
-import sys
-
-HOOK_CMD_POSIX = ("curl -s -m 1 -o /dev/null -H 'Content-Type: application/json' "
-                  "--data-binary @- http://127.0.0.1:47823/hook || true")
-HOOK_CMD_WIN   = ('curl.exe -s -m 1 -o NUL -H "Content-Type: application/json" '
-                  '--data-binary @- http://127.0.0.1:47823/hook & exit /b 0')
-
-HOOK_CMD = HOOK_CMD_WIN if sys.platform.startswith("win") else HOOK_CMD_POSIX
-```
-
-## Fix: status line
-
-Today `settings.json`'s `statusLine.command` is set to `~/.desk-buddy/statusline.sh` (absolute, expanded). On Windows we need `%LOCALAPPDATA%\desk-buddy\Statusline.ps1` **invoked via `pwsh.exe`** because Claude Code won't execute a `.ps1` directly through `cmd.exe`'s default associations:
+On Windows, each event gets:
 
 ```python
-runtime = platform_os.runtime_dir()
-if sys.platform.startswith("win"):
-    status_script = runtime / "Statusline.ps1"
-    shutil.copy2(ROOT / "tools" / "windows" / "Statusline.ps1", status_script)
-    status_cmd = f'pwsh -NoProfile -ExecutionPolicy Bypass -File "{status_script}"'
-else:
-    status_script = runtime / "statusline.sh"
-    shutil.copy2(ROOT / "tools" / "statusline.sh", status_script)
-    status_script.chmod(0o755)
-    status_cmd = str(status_script)
-settings["statusLine"] = {"type": "command", "command": status_cmd}
+HOOK_WIN = {"type": "command", "command": "cmd.exe",
+            "args": ["/d", "/c", "curl.exe", "-s", "-m", "1", "-o", "NUL", "-H", "Expect:",
+                     "--data-binary", "@-", "http://127.0.0.1:47823/hook", "&", "exit", "/b", "0"],
+            "async": True, "timeout": 5}
 ```
 
-## `tools/win/Statusline.ps1`
+- With `args`, Claude Code starts the program directly, so it doesn't matter whether Git Bash is installed.
+- `& exit /b 0` is correct here because `cmd.exe` really does run it. It hides the failure when the bridge is down.
+- `-H Expect:` keeps large events. Without it, `curl` waits for a go-ahead before sending more than 1 MB, hits the 1-second limit and drops the event. With it, 30 MB arrived in 0.2 s. The macOS command probably has the same problem; leave it for the Mac test run.
+- There's no `Content-Type` header, because it would need quoting and the bridge doesn't check it.
+- Keep `async`. With the bridge down, a call can take the full second before it gives up.
 
-```powershell
-#Requires -Version 7.0
-$input = [Console]::In.ReadToEnd()
+The events and matchers in `install_hooks.py` are all still valid.
 
-# Forward to the bridge (fire-and-forget, ignore errors)
-try {
-  Invoke-RestMethod -Uri 'http://127.0.0.1:47823/usage' -Method Post `
-    -Body $input -ContentType 'application/json' -TimeoutSec 1 | Out-Null
-} catch {}
+## Usage limits
 
-# Print the compact status line
-try {
-  $o = $input | ConvertFrom-Json
-  $parts = @()
-  if ($o.model.display_name)                     { $parts += $o.model.display_name }
-  if ($null -ne $o.rate_limits.five_hour.used_percentage) {
-    $parts += ('5h {0}%' -f [math]::Floor($o.rate_limits.five_hour.used_percentage))
-  }
-  if ($null -ne $o.rate_limits.seven_day.used_percentage) {
-    $parts += ('week {0}%' -f [math]::Floor($o.rate_limits.seven_day.used_percentage))
-  }
-  ($parts -join ' · ')
-} catch { '' }
+The bridge gets them by running Claude Code's own usage command:
+
+```
+claude -p "/usage" --output-format json --no-session-persistence --strict-mcp-config --settings "{\"disableAllHooks\":true}"
 ```
 
-Zero external deps; uses only built-in cmdlets.
+Tested from the bridge's own Python, with no window:
 
-## settings.json location on Windows
+- It takes about 0.9 s, makes no model call and costs nothing.
+- It gives both limits, which belong to the account, so terminal and desktop use both count.
+- `disableAllHooks` is needed. Without it the check runs the session hooks, and Lump would think you'd started a new session.
 
-Claude Code uses `%APPDATA%\Claude\settings.json` on Windows (the `AppData\Roaming` path), **not** `~/.claude/settings.json`. Verify this against the CLI docs before shipping, and change the default in `install_hooks.py`:
+The answer is text inside the JSON's `result`:
+
+```
+Current session: 1% used · 18m of 5h · resets Dec 27, 3:10pm (Europe/London)
+Current week (all models): 2% used · day 2 of 7 · resets Jan 2, 2027, 8am (Europe/London)
+```
 
 ```python
-DEFAULT_CONFIG_DIR = (
-    Path(os.environ["APPDATA"]) / "Claude"
-    if sys.platform.startswith("win")
-    else Path("~/.claude").expanduser()
-)
+USAGE_LINE = re.compile(r"^Current (session|week \(all models\)): (\d+(?:\.\d+)?)% used", re.M)
 ```
 
-**Action item:** confirm the exact path with the user / the Claude Code docs during Phase 4. If it's `%USERPROFILE%\.claude` on Windows too (which it may well be - Claude Code tends to use POSIX-ish paths even on Windows), then the default stays `~/.claude` and expands correctly via `os.path.expanduser`.
+In the bridge:
 
-## Async behavior
+- Map `session` to `five_hour` and `week` to `seven_day`, and pass them to `set_usage()` with `source="cli"`. Leave out the reset time; regular checks replace it.
+- Check every 5 minutes while Claude is in use, and every 30 minutes otherwise, so his colour recovers after a limit resets. Name both constants at the top of `buddy_bridge.py`.
+- Run it on its own thread with a 20 s timeout, `CREATE_NO_WINDOW`, no input, and the runtime folder as its working folder.
+- Find `claude.exe` on PATH, then at `%USERPROFILE%\.local\bin\claude.exe`, then the desktop app's newest copy under `%LOCALAPPDATA%\Claude-Data\claude*\claude-code\`. That copy answered in 1.1 s.
+- The wording could change in a later version. If neither line matches, keep the last reading and log it once. `usage_watch` in `/status` says `ok` or what went wrong.
+- Windows only for now, and only the main account. macOS keeps its status line.
 
-`"async": true` in the hook group is respected cross-platform by Claude Code; no change needed.
+### Alternatives
+
+- **Status line (`Statusline.ps1`):** a corrected version worked, but only in terminal sessions. It also takes about 0.4 s of PowerShell per update, and does nothing for people who already have a status line. The version planned before printed nothing, because `$input` is a reserved name in PowerShell.
+- **The desktop app's usage button:** it's readable, for example `Usage: Weekly · all models: 2%, Resets Sat 8:00 AM`, and the bridge already understands that wording. It only showed one limit and needs the window open. Phase 09 will pick it up as an extra.
+
+## Files to touch
+
+| File | Change |
+|---|---|
+| `tools/install_hooks.py` | Use the Windows hook, and skip the status line on Windows. Details below. |
+| `tools/buddy_bridge.py` | Check usage limits through the CLI on Windows. |
+| `tests/test_install_hooks.py` | New. Runs on temporary folders, for both systems. |
+| `tests/test_bridge.py` | Add usage checks, using saved text instead of the real CLI. |
+
+In `install_hooks.py`:
+
+- `ours()` only looks for the bridge address in `command`. Make it look in `args` too, or running the installer twice would add everything twice and `--uninstall` would miss it.
+- Leave the status line alone on Windows. On macOS, keep installing `tools/mac/statusline.sh`.
+- Read and write `settings.json` as UTF-8. Python's default on Windows can garble accented characters.
+- Keep today's behaviour: back up the file first, leave other hooks alone, and don't replace an existing status line.
 
 ## How to test this phase
 
-1. Install the bridge (Phase 4) so there's something listening on port 47823.
-2. `python tools\install_hooks.py`.
-3. Open settings.json - the right file, with the right command string for Windows.
-4. Start Claude Code in a terminal; send a prompt.
-5. Watch `%LOCALAPPDATA%\desk-buddy\bridge.out` for incoming hook POSTs.
-6. The status line should print "Opus 4.7 · 5h 12% · week 3%" (or similar) in Claude Code's status area.
-7. `python tools\install_hooks.py --uninstall` removes exactly what it installed.
+Without Lump:
+
+1. `python -m unittest discover -s tests -p test_install_hooks.py` covers a new install, a second run that changes nothing, uninstall, other hooks and an existing status line left alone, accented characters, and both systems' commands.
+2. `test_bridge.py` covers reading both limits, wording it doesn't recognise, a missing `claude`, and a timeout.
+
+With the bridge running:
+
+1. Run `python tools\install_hooks.py`. Check that a backup was made and existing settings are still there.
+2. In a terminal session, send a prompt. Lump works, then celebrates. Then test a permission prompt, which is Claude Code asking "Do you want to proceed?" before it runs a command or edits a file. Switch the session to manual mode, because auto mode answers most of these itself, and ask it to create a folder. Lump waves until you answer.
+3. Check that `usage` in `http://127.0.0.1:47823/status` matches `/usage` in Claude Code, and that the check doesn't add a session or make Lump react.
+4. Repeat step 2 in the desktop app's Code tab, including the permission prompt. Sessions there have been starting in auto mode on this PC, so switch to manual first. The app shows the question its own way, and we haven't yet seen the event arrive from it.
+5. Run `Pause-Bridge.ps1` and send a prompt. Claude Code should show no errors. Then run `Resume-Bridge.ps1`.
+6. Run `python tools\install_hooks.py --uninstall`. Only Lump's hooks are removed.
+
+## Still to check
+
+- A permission prompt in the desktop app (step 4). Other events from the open app do arrive.
+- A PC without Git Bash. The hook doesn't use it, but we haven't tried one.
+- Claude Code installed through npm. The bridge only looks for `claude.exe`, so usage limits may be missing there.
+- Usage limits on a PC with only the desktop app. The app's copy of Claude Code answers here, but this PC is also signed in through the terminal.
+- A run on a Mac.

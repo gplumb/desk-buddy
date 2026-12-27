@@ -2,7 +2,7 @@
 
     python3 tools/export_frames.py --bake                 # headless Chrome: writes firmware/data/lump.bin
     python3 tools/export_frames.py --clip encore          # just the sequences named encore / encore_*,
-                                                          # as ~/.desk-buddy/clips/encore.clip (sent over Wi-Fi).
+                                                          # as clips/encore.clip in the bridge's folder (sent over Wi-Fi).
                                                           # design/clips/encore.js, if there is one, is loaded
                                                           # first: it adds the clip's drawings and its sequence
     python3 tools/export_frames.py --clip all             # every design/clips/*.js
@@ -31,16 +31,18 @@ lump.bin layout (little-endian), version 5:
               an instruction frame is u16 length, then the instructions (see encode())
 A clip is the same layout holding only its own sequences and frames.
 """
-import argparse, glob, hashlib, http.server, json, math, os, re, shutil, socket, struct, subprocess, sys, tempfile, threading, zlib
+import argparse, glob, hashlib, http.server, json, math, os, re, shutil, struct, subprocess, sys, tempfile, threading, zlib
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse, parse_qs
+
+import platform_os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DESIGN = os.path.join(ROOT, "design")
 OUT = os.path.join(ROOT, "firmware", "data", "lump.bin")
 KIT = os.path.join(DESIGN, "clip_kit.js")          # props and helpers every clip script may use
-CLIPS = os.path.expanduser("~/.desk-buddy/clips")
-CHROME = os.environ.get("CHROME") or next((p for p in ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", shutil.which("google-chrome"),
-                                                        shutil.which("chromium")) if p and os.path.exists(p)), "google-chrome")
+CLIPS = os.path.join(platform_os.runtime_dir(), "clips")
+CHROME = os.environ.get("CHROME") or platform_os.find_browser()
 PIXELS = 240 * 240 * 4
 MAX_SEQS = 750                    # sequences the board has room for in lump.bin (MAX_SEQ in firmware/src/main.cpp)
 MAX_MEAN, MAX_FAR = 2.0, 300      # an instruction frame may differ from the browser's by this much: mean % of full
@@ -200,12 +202,8 @@ def encode(calls):
 
 def check(frames):
     """How well vec.h redraws each (instructions, rgba): a list of (mean % difference, far pixels, overflowed)."""
-    exe = os.path.join(tempfile.gettempdir(), "lump_vec_check")
-    src = os.path.join(ROOT, "tools", "vec_check.cpp"); hdr = os.path.join(ROOT, "firmware", "src", "vec.h")
-    if not os.path.exists(exe) or os.path.getmtime(exe) < max(os.path.getmtime(src), os.path.getmtime(hdr)):
-        subprocess.run(["clang++", "-O2", "-std=c++17", "-I", os.path.dirname(hdr), src, "-o", exe], check=True)
     feed = b"".join(struct.pack("<I", len(v)) + v + rgba for v, rgba in frames)
-    res = subprocess.run([exe], input=feed, capture_output=True, check=True).stdout.decode().split("\n")
+    res = subprocess.run([checker()], input=feed, capture_output=True, check=True).stdout.decode().split("\n")
     return [(float(a), int(b), c == "1") for a, b, c in (line.split() for line in res if line)]
 
 
@@ -339,6 +337,7 @@ finish = build
 
 class H(http.server.SimpleHTTPRequestHandler):
     page = None                                    # headless: the page to serve at /, with the export script added
+    protocol_version = "HTTP/1.1"                  # keep the connection open: a new one for every frame fails now and then when busy
 
     def __init__(self, *a, **k):
         super().__init__(*a, directory=DESIGN, **k)
@@ -348,7 +347,7 @@ class H(http.server.SimpleHTTPRequestHandler):
 
     def do_GET(self):
         if self.page is not None and urlparse(self.path).path == "/":
-            self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.end_headers()
+            self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.send_header("Content-Length", str(len(self.page))); self.end_headers()
             self.wfile.write(self.page); return
         super().do_GET()
 
@@ -365,31 +364,70 @@ class H(http.server.SimpleHTTPRequestHandler):
         elif u.path == "/error":                    # the page hit a script error (headless: say so and stop)
             result["error"] = body.decode(errors="replace"); done.set(); res = b"ok"
         elif u.path == "/finish":
-            info = finish(); print(json.dumps(info, indent=1), flush=True); res = json.dumps(info).encode()
+            try: info = finish()
+            except Exception as e:                   # or the run would sit waiting for a finish that never comes
+                result["error"] = f"{type(e).__name__}: {e}"; done.set(); self.send_error(500); return
+            print(json.dumps(info, indent=1), flush=True); res = json.dumps(info).encode()
             result.update(info); done.set()
         else:
             self.send_error(404); return
-        self.send_response(200); self.send_header("Content-Type", "text/plain"); self.end_headers(); self.wfile.write(res)
+        self.send_response(200); self.send_header("Content-Type", "text/plain"); self.send_header("Content-Length", str(len(res))); self.end_headers(); self.wfile.write(res)
+
+
+class Server(http.server.ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], ConnectionError):      # closing the browser drops its connections: not worth a word
+            super().handle_error(request, client_address)
 
 
 def headless(config, scripts=()):
     """Run the export in headless Chrome (after any clip scripts) and wait for it to finish."""
     report = "<script>addEventListener('error', e => fetch('/error', { method: 'POST', body: e.message + ' (line ' + e.lineno + ')' }));</script>"
-    page = open(os.path.join(DESIGN, "lump.html")).read() + report + "".join(f"<script>{open(p).read()}</script>" for p in scripts)
+    read = lambda p: open(p, encoding="utf-8").read()
+    page = read(os.path.join(DESIGN, "lump.html")) + report + "".join(f"<script>{read(p)}</script>" for p in scripts)
     H.page = (page + f"<script>window.__lumpExport = {json.dumps(config)};{EXPORT_JS}</script>").encode()
     done.clear(); result.clear()
-    s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), H)
+    srv = Server(("127.0.0.1", 0), H); port = srv.server_port
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     profile = tempfile.mkdtemp(prefix="lump-export-")
-    chrome = subprocess.Popen([CHROME, "--headless=new", "--disable-gpu", *(["--no-sandbox"] if sys.platform == "linux" else []), "--no-first-run", "--no-default-browser-check",
+    chrome = subprocess.Popen([CHROME, "--headless=new", "--disable-gpu", *(["--no-sandbox"] if sys.platform == "linux" else []), 
+                               *(["--do-not-de-elevate"] if platform_os.IS_WIN else []),      # or Edge may start itself again, and we'd close the wrong one
+                               "--no-first-run", "--no-default-browser-check",
                                f"--user-data-dir={profile}", f"http://127.0.0.1:{port}/"],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        if not done.wait(900): sys.exit("Chrome didn't finish the export")
+        for _ in range(900):
+            if done.wait(1): break
+            if chrome.poll() is not None: sys.exit(f"the browser closed before finishing the export ({CHROME})")
+        else: sys.exit("the browser didn't finish the export")
     finally:
         chrome.terminate(); chrome.wait(10); srv.shutdown(); shutil.rmtree(profile, ignore_errors=True)
-    if "error" in result: sys.exit("the page stopped with an error: " + result["error"])
+    if "error" in result: sys.exit("the export stopped with an error: " + result["error"])
+
+
+def checker():
+    """The program that redraws frames with vec.h, built again if its source has changed."""
+    exe = os.path.join(tempfile.gettempdir(), "lump_vec_check" + (".exe" if platform_os.IS_WIN else ""))
+    src = os.path.join(ROOT, "tools", "vec_check.cpp"); hdr = os.path.join(ROOT, "firmware", "src", "vec.h")
+    if not os.path.exists(exe) or os.path.getmtime(exe) < max(os.path.getmtime(src), os.path.getmtime(hdr)):
+        platform_os.build_cpp(src, os.path.dirname(hdr), exe)
+    return exe
+
+
+def bake_all(names, jobs):
+    """Bake many clips, a few at a time, each in its own run of this script."""
+    def one(name):
+        run = subprocess.run([sys.executable, os.path.abspath(__file__), "--clip", name], capture_output=True, encoding="utf-8", errors="replace",
+                             env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        try: info = json.loads(run.stdout) if not run.returncode else {}
+        except ValueError: info = {}
+        print(f"{name}: {info['bytes']} bytes" if info else f"{name}: FAILED {run.stderr.strip()[-300:]}", flush=True)
+        return info
+    checker()                                       # once, before they all want it
+    with ThreadPoolExecutor(jobs) as pool: infos = list(pool.map(one, names))
+    bad = [n for n, i in zip(names, infos) if not i]
+    print(f"{len(names) - len(bad)} clips, {sum(i.get('bytes', 0) for i in infos)} bytes, in {CLIPS}" + (f". Failed: {', '.join(bad)}" if bad else ""))
+    return not bad
 
 
 if __name__ == "__main__":
@@ -401,12 +439,15 @@ if __name__ == "__main__":
     ap.add_argument("--gif", metavar="GIF", help="with --clip: save it as an animated GIF instead of baking")
     ap.add_argument("--define", metavar="JSON", help="a file of extra sequences made from existing drawings")
     ap.add_argument("--out", help="where to write (default: lump.bin, or ~/.desk-buddy/clips/NAME.clip)")
+    ap.add_argument("--jobs", type=int, default=min(8, max(1, (os.cpu_count() or 2) // 2)), help="with --clip all: how many to bake at once")
     args = ap.parse_args()
     if args.clip:
         source = lambda n: os.path.join(DESIGN, "clips", n + ".js")
         names = sorted(os.path.basename(p)[:-3] for p in glob.glob(source("*"))) if args.clip == "all" else [args.clip]
+        if args.clip == "all" and not (args.sheet or args.gif or args.define or args.out):
+            sys.exit(0 if bake_all(names, args.jobs) else 1)
         for name in names:
-            config = {"define": json.load(open(args.define)) if args.define else {}, "only": [name]}
+            config = {"define": json.load(open(args.define, encoding="utf-8")) if args.define else {}, "only": [name]}
             out_path = args.out or os.path.join(CLIPS, name + ".clip")
             if args.sheet or args.gif: config["tint"] = "#FF7A45"; out_path = args.sheet or args.gif; finish = sheet if args.sheet else gif
             clip_name = name
